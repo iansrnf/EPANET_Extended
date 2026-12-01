@@ -10,9 +10,7 @@ import {
 import { useTranslate } from "src/hooks/use-translate";
 import { simulationSettingsDerivedAtom } from "src/state/derived-branch-state";
 import { projectSettingsAtom } from "src/state/project-settings";
-import { isSimulationTimingDraftValid } from "src/lib/simulation-timing-draft";
-import { useSimulationSettingsTransaction } from "src/hooks/persistence/use-simulation-settings-transaction";
-import { useProjectSettingsTransaction } from "src/hooks/persistence/use-project-settings-transaction";
+import { useSaveSimulationSettings } from "src/commands/save-simulation-settings";
 
 import { SimulationSettingsSidebar } from "./simulation-settings-sidebar";
 import {
@@ -31,8 +29,6 @@ import { useScrollSpy } from "./use-scroll-spy";
 import {
   buildSectionIds,
   buildInitialValues,
-  hasChanges,
-  buildUpdatedSettings,
 } from "./simulation-settings-data";
 import type { FormValues } from "./simulation-settings-data";
 
@@ -45,9 +41,7 @@ export const SimulationSettingsDialog = () => {
   const translate = useTranslate();
   const { closeDialog } = useDialogState();
   const simulationSettings = useAtomValue(simulationSettingsDerivedAtom);
-  const { transact: transactSimulationSettings } =
-    useSimulationSettingsTransaction();
-  const { transact: transactProjectSettings } = useProjectSettingsTransaction();
+  const saveSimulationSettings = useSaveSimulationSettings();
   const projectSettings = useAtomValue(projectSettingsAtom);
 
   const sectionIds = useMemo(buildSectionIds, []);
@@ -55,39 +49,15 @@ export const SimulationSettingsDialog = () => {
   const { activeSection, scrollToSection, scrollContainerRef } =
     useScrollSpy(sectionIds);
 
-  const initialValues = buildInitialValues(simulationSettings);
+  const initialValues = buildInitialValues(simulationSettings, projectSettings);
 
   const handleSubmit = useCallback(
     async (values: FormValues) => {
-      if (!isSimulationTimingDraftValid(values)) return;
-      if (hasChanges(values, simulationSettings)) {
-        const applied = transactSimulationSettings(
-          buildUpdatedSettings(values, simulationSettings),
-        );
-        if (!applied) return;
-      }
-      if (
-        values.qualityMassUnit !== projectSettings.units.chemicalConcentration
-      ) {
-        const newProjectSettings = {
-          ...projectSettings,
-          units: {
-            ...projectSettings.units,
-            chemicalConcentration: values.qualityMassUnit,
-          },
-        };
-        const applied = await transactProjectSettings(newProjectSettings);
-        if (!applied) return;
-      }
+      const applied = await saveSimulationSettings(values);
+      if (!applied) return;
       closeDialog();
     },
-    [
-      simulationSettings,
-      transactSimulationSettings,
-      transactProjectSettings,
-      projectSettings,
-      closeDialog,
-    ],
+    [saveSimulationSettings, closeDialog],
   );
 
   return (

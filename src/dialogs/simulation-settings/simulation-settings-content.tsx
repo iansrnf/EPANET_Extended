@@ -27,12 +27,13 @@ import type {
   QualityMassUnit,
   StatusReport,
 } from "src/simulation/simulation-settings";
-import { chooseUnitSystem } from "src/simulation/build-inp";
-import { projectSettingsAtom } from "src/state/project-settings";
 import {
+  epanetUnitSystems,
   flowUnitTranslationKeys,
   pressureUnitTranslationKeys,
+  supportedPressureUnits,
 } from "@epanet-js/project-settings";
+import type { PressureUnit } from "@epanet-js/quantity";
 import {
   headlossFormulas,
   headlossFormulasFullNames,
@@ -133,21 +134,20 @@ const SubsectionGroup = ({
 export const GeneralSection = () => {
   const translate = useTranslate();
   const readonly = useAtomValue(hasScenariosAtom);
-  const { units, headlossFormula } = useAtomValue(projectSettingsAtom);
   const { values, setFieldValue } = useFormikContext<FormValues>();
 
-  const unitSystemKey = chooseUnitSystem(units);
-  const flowUnitsDisplay = translate(flowUnitTranslationKeys[unitSystemKey]);
-
-  const headlossIndex = headlossFormulas.indexOf(headlossFormula);
-  const pressureUnitDisplay = translate(
-    pressureUnitTranslationKeys[units.pressure as string] ??
-      (units.pressure as string),
-  );
-  const headlossDisplay =
-    headlossIndex >= 0
-      ? headlossFormulasFullNames[headlossIndex]
-      : headlossFormula;
+  const flowUnitsOptions = epanetUnitSystems.map((unitSystem) => ({
+    label: translate(flowUnitTranslationKeys[unitSystem]),
+    value: unitSystem,
+  }));
+  const pressureUnitsOptions = supportedPressureUnits.map((unit) => ({
+    label: translate(pressureUnitTranslationKeys[unit as PressureUnit]),
+    value: unit as PressureUnit,
+  }));
+  const headlossFormulaOptions = headlossFormulas.map((formula, index) => ({
+    label: `${headlossFormulasFullNames[index]} (${formula})`,
+    value: formula,
+  }));
 
   const statusReportOptions: { label: string; value: StatusReport }[] = [
     { label: translate("simulationSettings.statusReportYes"), value: "YES" },
@@ -160,28 +160,31 @@ export const GeneralSection = () => {
       <SectionHeader>{translate("simulationSettings.general")}</SectionHeader>
 
       <div className="flex flex-col gap-4">
-        <TextSetting
+        <SelectorSetting
           label={translate("simulationSettings.flowUnits")}
           description={translate("simulationSettings.flowUnitsDesc")}
-          value={flowUnitsDisplay}
-          onChange={() => {}}
-          disabled
+          options={flowUnitsOptions}
+          selected={values.flowUnits}
+          onChange={(v) => setFieldValue("flowUnits", v)}
+          disabled={readonly}
         />
 
-        <TextSetting
+        <SelectorSetting
           label={translate("simulationSettings.pressureUnits")}
           description={translate("simulationSettings.pressureUnitsDesc")}
-          value={pressureUnitDisplay}
-          onChange={() => {}}
-          disabled
+          options={pressureUnitsOptions}
+          selected={values.pressureUnits}
+          onChange={(v) => setFieldValue("pressureUnits", v)}
+          disabled={readonly}
         />
 
-        <TextSetting
+        <SelectorSetting
           label={translate("simulationSettings.headlossFormula")}
           description={translate("simulationSettings.headlossFormulaDesc")}
-          value={headlossDisplay}
-          onChange={() => {}}
-          disabled
+          options={headlossFormulaOptions}
+          selected={values.headlossFormula}
+          onChange={(v) => setFieldValue("headlossFormula", v)}
+          disabled={readonly}
         />
 
         <SelectorSetting

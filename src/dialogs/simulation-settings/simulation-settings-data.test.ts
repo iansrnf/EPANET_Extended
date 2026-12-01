@@ -1,13 +1,20 @@
 import { SimulationSettingsBuilder } from "src/__helpers__/simulation-settings-builder";
 import {
+  defaultProjectSettings,
+  presets,
+  type ProjectSettings,
+} from "@epanet-js/project-settings";
+import {
   applySimulationTimingPreset,
   changeSimulationTimingAnalysisMode,
   isSimulationTimingDraftValid,
 } from "src/lib/simulation-timing-draft";
 import {
   buildInitialValues,
+  buildUpdatedProjectSettings,
   buildUpdatedSettings,
   hasChanges,
+  hasProjectSettingsChanges,
 } from "./simulation-settings-data";
 
 describe("simulation timing settings mapping", () => {
@@ -21,7 +28,7 @@ describe("simulation timing settings mapping", () => {
       ruleTimestep: 15,
     };
     const settings = SimulationSettingsBuilder.with().timing(timing).build();
-    const initial = buildInitialValues(settings);
+    const initial = buildInitialValues(settings, defaultProjectSettings);
 
     expect(initial).toMatchObject({
       ...timing,
@@ -49,7 +56,7 @@ describe("simulation timing settings mapping", () => {
       ruleTimestep: 1,
     };
     const settings = SimulationSettingsBuilder.with().timing(timing).build();
-    const initial = buildInitialValues(settings);
+    const initial = buildInitialValues(settings, defaultProjectSettings);
 
     expect(initial).toMatchObject({ ...timing, simulationMode: "steadyState" });
     expect(hasChanges(initial, settings)).toBe(false);
@@ -62,7 +69,7 @@ describe("simulation timing settings mapping", () => {
 
   it("applies the fresh Hourly24 draft only when EPS is enabled", () => {
     const settings = SimulationSettingsBuilder.with().build();
-    const initial = buildInitialValues(settings);
+    const initial = buildInitialValues(settings, defaultProjectSettings);
     expect(initial).toMatchObject({
       simulationMode: "steadyState",
       duration: 0,
@@ -99,7 +106,7 @@ describe("simulation timing settings mapping", () => {
         .globalDemandMultiplier(1.5)
         .build();
       const initial = changeSimulationTimingAnalysisMode(
-        buildInitialValues(settings),
+        buildInitialValues(settings, defaultProjectSettings),
         "eps",
       );
       const values = applySimulationTimingPreset(initial, preset, count);
@@ -116,13 +123,20 @@ describe("simulation timing settings mapping", () => {
         ruleTimestep: 1,
       });
       expect(updated.globalDemandMultiplier).toBe(1.5);
-      expect(buildInitialValues(updated)).toMatchObject({
-        simulationMode: "eps",
-        timingPreset: preset,
-        timingStepCount: count,
-        isTimingPresetActive: true,
-      });
-      expect(hasChanges(buildInitialValues(updated), updated)).toBe(false);
+      expect(buildInitialValues(updated, defaultProjectSettings)).toMatchObject(
+        {
+          simulationMode: "eps",
+          timingPreset: preset,
+          timingStepCount: count,
+          isTimingPresetActive: true,
+        },
+      );
+      expect(
+        hasChanges(
+          buildInitialValues(updated, defaultProjectSettings),
+          updated,
+        ),
+      ).toBe(false);
       for (const field of [
         "timingPreset",
         "timingStepCount",
@@ -137,7 +151,7 @@ describe("simulation timing settings mapping", () => {
   it("keeps invalid preset drafts out of saved timing data", () => {
     const settings = SimulationSettingsBuilder.with().build();
     const initial = changeSimulationTimingAnalysisMode(
-      buildInitialValues(settings),
+      buildInitialValues(settings, defaultProjectSettings),
       "eps",
     );
     const valid = applySimulationTimingPreset(initial, "minutes", "100");
@@ -164,5 +178,136 @@ describe("simulation timing settings mapping", () => {
       expect(updated).not.toHaveProperty(field);
       expect(updated.timing).not.toHaveProperty(field);
     }
+  });
+});
+
+describe("project settings mapping", () => {
+  it("restores the flow preset, pressure unit, and formula", () => {
+    const projectSettings: ProjectSettings = {
+      ...defaultProjectSettings,
+      units: { ...presets.GPM.units, pressure: "bar" },
+      headlossFormula: "C-M",
+    };
+    const settings = SimulationSettingsBuilder.with().build();
+    const initial = buildInitialValues(settings, projectSettings);
+
+    expect(initial).toMatchObject({
+      flowUnits: "GPM",
+      pressureUnits: "bar",
+      headlossFormula: "C-M",
+    });
+    expect(hasProjectSettingsChanges(initial, projectSettings)).toBe(false);
+    expect(buildUpdatedProjectSettings(initial, projectSettings)).toBe(
+      projectSettings,
+    );
+  });
+
+  it("preserves project identity and custom settings when changing flow units", () => {
+    const projectSettings: ProjectSettings = {
+      ...defaultProjectSettings,
+      uniqueId: "project-id",
+      name: "Custom project",
+      units: {
+        ...defaultProjectSettings.units,
+        pressure: "kPa",
+        chemicalConcentration: "ug/L",
+      },
+      defaults: {
+        ...defaultProjectSettings.defaults,
+        pipe: { diameter: 150, roughness: 95 },
+        junction: { elevation: 12 },
+      },
+      formatting: { decimals: { elevation: 4 }, defaultDecimals: 2 },
+      loggers: [],
+    };
+    const settings = {
+      ...SimulationSettingsBuilder.with().build(),
+      qualityMassUnit: "ug/L" as const,
+    };
+    const initial = buildInitialValues(settings, projectSettings);
+    const updated = buildUpdatedProjectSettings(
+      { ...initial, flowUnits: "GPM", pressureUnits: "bar" },
+      projectSettings,
+    );
+
+    expect(updated.units).toEqual({
+      ...presets.GPM.units,
+      pressure: "bar",
+      chemicalConcentration: "ug/L",
+    });
+    expect(updated).toMatchObject({
+      uniqueId: "project-id",
+      name: "Custom project",
+    });
+    expect(updated.defaults).toBe(projectSettings.defaults);
+    expect(updated.formatting).toBe(projectSettings.formatting);
+    expect(updated.projection).toBe(projectSettings.projection);
+    expect(updated.loggers).toBe(projectSettings.loggers);
+    expect(projectSettings.units.flow).toBe("l/s");
+    expect(projectSettings.units.pressure).toBe("kPa");
+    expect(presets.GPM.units.pressure).toBe("psi");
+  });
+
+  it("preserves custom units and defaults when only pressure changes", () => {
+    const projectSettings: ProjectSettings = {
+      ...defaultProjectSettings,
+      units: { ...defaultProjectSettings.units, length: "ft", power: "hp" },
+      defaults: {
+        ...defaultProjectSettings.defaults,
+        pipe: { diameter: 150, roughness: 95 },
+      },
+    };
+    const settings = SimulationSettingsBuilder.with().build();
+    const initial = buildInitialValues(settings, projectSettings);
+    const values = { ...initial, pressureUnits: "psi" as const };
+    const updated = buildUpdatedProjectSettings(values, projectSettings);
+
+    expect(hasProjectSettingsChanges(values, projectSettings)).toBe(true);
+    expect(updated.units).toEqual({
+      ...projectSettings.units,
+      pressure: "psi",
+    });
+    expect(updated.defaults).toBe(projectSettings.defaults);
+    expect(projectSettings.units.pressure).toBe("mwc");
+  });
+
+  it("changes only the default roughness when the formula changes", () => {
+    const projectSettings: ProjectSettings = {
+      ...defaultProjectSettings,
+      defaults: {
+        ...defaultProjectSettings.defaults,
+        pipe: { diameter: 150, roughness: 95, minorLoss: 2 },
+        junction: { elevation: 12 },
+      },
+    };
+    const settings = SimulationSettingsBuilder.with().build();
+    const initial = buildInitialValues(settings, projectSettings);
+    const values = { ...initial, headlossFormula: "D-W" as const };
+    const updated = buildUpdatedProjectSettings(values, projectSettings);
+
+    expect(hasProjectSettingsChanges(values, projectSettings)).toBe(true);
+    expect(updated.headlossFormula).toBe("D-W");
+    expect(updated.defaults.pipe).toEqual({
+      diameter: 150,
+      roughness: 0.1,
+      minorLoss: 2,
+    });
+    expect(updated.defaults.junction).toBe(projectSettings.defaults.junction);
+    expect(projectSettings.defaults.pipe.roughness).toBe(95);
+    expect(projectSettings.headlossFormula).toBe("H-W");
+  });
+
+  it("persists the chemical concentration unit alongside the general settings", () => {
+    const settings = SimulationSettingsBuilder.with().build();
+    const initial = buildInitialValues(settings, defaultProjectSettings);
+    const values = { ...initial, qualityMassUnit: "ug/L" as const };
+    const updated = buildUpdatedProjectSettings(values, defaultProjectSettings);
+
+    expect(hasProjectSettingsChanges(values, defaultProjectSettings)).toBe(
+      true,
+    );
+    expect(updated.units.chemicalConcentration).toBe("ug/L");
+    expect(updated.units.flow).toBe(defaultProjectSettings.units.flow);
+    expect(updated.defaults).toBe(defaultProjectSettings.defaults);
   });
 });

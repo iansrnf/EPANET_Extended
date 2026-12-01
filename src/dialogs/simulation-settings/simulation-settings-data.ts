@@ -8,7 +8,18 @@ import {
   type StatusReport,
   defaultHydraulicsValues,
 } from "src/simulation/simulation-settings";
-import { type PatternId } from "@epanet-js/hydraulic-model";
+import {
+  type HeadlossFormula,
+  type PatternId,
+} from "@epanet-js/hydraulic-model";
+import {
+  presets,
+  withHeadlossDefaults,
+  type EpanetUnitSystem,
+  type ProjectSettings,
+} from "@epanet-js/project-settings";
+import type { PressureUnit } from "@epanet-js/quantity";
+import { chooseUnitSystem } from "src/simulation/build-inp";
 import {
   createSimulationTimingDraftFields,
   type SimulationTimingDraftFields,
@@ -100,6 +111,9 @@ export const buildSectionIds = (): string[] => {
 export type SimulationModeOption = "steadyState" | "eps";
 
 export type FormValues = SimulationTimingDraftFields & {
+  flowUnits: EpanetUnitSystem;
+  pressureUnits: PressureUnit;
+  headlossFormula: HeadlossFormula;
   simulationMode: SimulationModeOption;
   duration: number | undefined;
   hydraulicTimestep: number | undefined;
@@ -148,10 +162,14 @@ export type FormValues = SimulationTimingDraftFields & {
 
 export const buildInitialValues = (
   settings: SimulationSettings,
+  projectSettings: ProjectSettings,
 ): FormValues => {
   const { timing } = settings;
   return {
     ...createSimulationTimingDraftFields(timing),
+    flowUnits: chooseUnitSystem(projectSettings.units),
+    pressureUnits: projectSettings.units.pressure as PressureUnit,
+    headlossFormula: projectSettings.headlossFormula,
     simulationMode: timing.duration > 0 ? "eps" : "steadyState",
     duration: timing.duration,
     hydraulicTimestep: timing.hydraulicTimestep,
@@ -200,6 +218,41 @@ export const buildInitialValues = (
     energyGlobalPatternId: settings.energyGlobalPatternId,
     energyDemandCharge: settings.energyDemandCharge,
     statusReport: settings.statusReport,
+  };
+};
+
+export const hasProjectSettingsChanges = (
+  values: FormValues,
+  settings: ProjectSettings,
+): boolean =>
+  values.flowUnits !== chooseUnitSystem(settings.units) ||
+  values.pressureUnits !== settings.units.pressure ||
+  values.headlossFormula !== settings.headlossFormula ||
+  values.qualityMassUnit !== settings.units.chemicalConcentration;
+
+export const buildUpdatedProjectSettings = (
+  values: FormValues,
+  settings: ProjectSettings,
+): ProjectSettings => {
+  if (!hasProjectSettingsChanges(values, settings)) return settings;
+
+  const units =
+    values.flowUnits === chooseUnitSystem(settings.units)
+      ? settings.units
+      : presets[values.flowUnits].units;
+
+  return {
+    ...settings,
+    units: {
+      ...units,
+      pressure: values.pressureUnits,
+      chemicalConcentration: values.qualityMassUnit,
+    },
+    headlossFormula: values.headlossFormula,
+    defaults:
+      values.headlossFormula === settings.headlossFormula
+        ? settings.defaults
+        : withHeadlossDefaults(settings.defaults, values.headlossFormula),
   };
 };
 

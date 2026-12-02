@@ -82,15 +82,18 @@ describe("middle-button camera drag", () => {
       expect(move.defaultPrevented).toBe(true);
       paintFrame();
       await waitFor(() => {
-        expect(map.map.jumpTo).toHaveBeenLastCalledWith({
+        expect(map.map.easeTo).toHaveBeenLastCalledWith({
           bearing: 16,
           pitch: threeD ? 70 : 0,
+          duration: 120,
+          easeId: "map-camera-orbit",
+          easing: expect.any(Function),
         });
         expect(store.get(mapPitchRequestAtom)).toBeNull();
       });
       expect(store.get(isMap3DAtom)).toBe(threeD);
       expect(store.get(selectionAtom)).toBe(selection);
-      expect(map.map.easeTo).not.toHaveBeenCalled();
+      expect(map.map.jumpTo).not.toHaveBeenCalled();
 
       fireEvent.mouseUp(window, {
         button: 1,
@@ -99,14 +102,14 @@ describe("middle-button camera drag", () => {
         clientY: 130,
       });
       expect(store.get(mapCameraDraggingAtom)).toBe(false);
-      map.map.jumpTo.mockClear();
+      map.map.easeTo.mockClear();
       fireEvent.mouseMove(window, {
         buttons: 0,
         clientX: 150,
         clientY: 110,
       });
       expect(store.get(mapPitchRequestAtom)).toBeNull();
-      expect(map.map.jumpTo).not.toHaveBeenCalled();
+      expect(map.map.easeTo).not.toHaveBeenCalled();
 
       await fireMapClick(map, { lng: 10, lat: 10 });
       expect(store.get(selectionAtom)).toEqual(USelection.none());
@@ -165,62 +168,127 @@ describe("middle-button camera drag", () => {
     },
   );
 
-  it("coalesces input per frame and saves only the final viewport", async () => {
-    const { map, store } = await mountMap(false);
-    const requests: number[] = [];
-    let viewportWrites = 0;
-    const unsubscribeRequests = store.sub(mapPitchRequestAtom, () => {
-      const bearing = store.get(mapPitchRequestAtom)?.bearing;
-      if (bearing !== undefined) requests.push(bearing);
-    });
-    const unsubscribeViewport = store.sub(
-      mapViewportAtom,
-      () => viewportWrites++,
-    );
-    map.map.jumpTo.mockImplementation(
-      (camera: { bearing: number; pitch: number }) => {
-        map.map.getBearing.mockReturnValue(camera.bearing);
-        map.map.getPitch.mockReturnValue(camera.pitch);
-        map.handlers.current.onMoveEnd({
-          target: map.map,
-        } as unknown as MapboxEvent & EventData);
-      },
-    );
-    startMiddleDrag(map);
-    try {
-      for (let i = 1; i <= 100; i++) {
-        moveMiddleDrag({ clientX: 100 + i, clientY: 150 - i });
-      }
-      expect(requests).toHaveLength(0);
-      expect(map.map.jumpTo).not.toHaveBeenCalled();
-      paintFrame();
-      await waitFor(() => expect(map.map.jumpTo).toHaveBeenCalledTimes(1));
-      expect(requests).toHaveLength(1);
-      expect(requests[0]).toBeCloseTo(80);
-      expect(viewportWrites).toBe(0);
-      expect(store.get(map3DBusyAtom)).toBe(true);
-
-      for (let i = 101; i <= 150; i++) {
-        moveMiddleDrag({ clientX: 100 + i, clientY: 150 - i });
-      }
-      expect(requests).toHaveLength(1);
-      fireEvent.mouseUp(window, {
-        button: 1,
-        clientX: 250,
-        clientY: 0,
+  it.each([false, true])(
+    "coalesces smooth input and saves after easing (paint before release: %s)",
+    async (paintBeforeRelease) => {
+      const { map, store } = await mountMap(false);
+      const networkData = map.getSource("main-features")?.data;
+      const iconData = map.getSource("icons")?.data;
+      const requests: number[] = [];
+      let viewportWrites = 0;
+      const unsubscribeRequests = store.sub(mapPitchRequestAtom, () => {
+        const bearing = store.get(mapPitchRequestAtom)?.bearing;
+        if (bearing !== undefined) requests.push(bearing);
       });
-      await waitFor(() => expect(map.map.jumpTo).toHaveBeenCalledTimes(2));
-      expect(requests).toHaveLength(2);
-      expect(requests[1]).toBeCloseTo(120);
-      expect(viewportWrites).toBe(1);
-      expect(store.get(mapViewportAtom).bearing).toBeCloseTo(120);
-      expect(store.get(map3DBusyAtom)).toBe(false);
+      const unsubscribeViewport = store.sub(
+        mapViewportAtom,
+        () => viewportWrites++,
+      );
+      map.map.easeTo.mockImplementation(() => {
+        map.map.isEasing.mockReturnValue(true);
+      });
+      startMiddleDrag(map);
+      try {
+        for (let i = 1; i <= 100; i++) {
+          moveMiddleDrag({ clientX: 100 + i, clientY: 150 - i });
+        }
+        expect(requests).toHaveLength(0);
+        expect(map.map.easeTo).not.toHaveBeenCalled();
+        paintFrame();
+        await waitFor(() => expect(map.map.easeTo).toHaveBeenCalledTimes(1));
+        expect(requests).toHaveLength(1);
+        expect(requests[0]).toBeCloseTo(80);
+        const camera = map.map.easeTo.mock.calls[0][0] as {
+          easing: (progress: number) => number;
+        };
+        expect(camera.easing(0)).toBe(0);
+        expect(camera.easing(0.5)).toBeCloseTo(0.875);
+        expect(camera.easing(1)).toBe(1);
+        act(() => {
+          map.map.getBearing.mockReturnValue(40);
+          map.handlers.current.onMoveEnd({
+            target: map.map,
+          } as unknown as MapboxEvent & EventData);
+        });
+        expect(viewportWrites).toBe(0);
+        expect(store.get(map3DBusyAtom)).toBe(true);
+
+        for (let i = 101; i <= 150; i++) {
+          moveMiddleDrag({ clientX: 100 + i, clientY: 150 - i });
+        }
+        expect(requests).toHaveLength(1);
+        if (paintBeforeRelease) {
+          paintFrame();
+          await waitFor(() => {
+            expect(map.map.easeTo).toHaveBeenCalledTimes(2);
+            expect(store.get(mapPitchRequestAtom)).toBeNull();
+          });
+        }
+        fireEvent.mouseUp(window, {
+          button: 1,
+          clientX: 250,
+          clientY: 0,
+        });
+        await waitFor(() => expect(map.map.easeTo).toHaveBeenCalledTimes(2));
+        expect(requests).toHaveLength(2);
+        expect(requests[1]).toBeCloseTo(120);
+        expect(viewportWrites).toBe(0);
+        expect(store.get(mapCameraDraggingAtom)).toBe(false);
+        expect(map.map.easeTo).toHaveBeenLastCalledWith({
+          bearing: expect.closeTo(120),
+          pitch: 0,
+          duration: 120,
+          easeId: "map-camera-orbit",
+          easing: expect.any(Function),
+        });
+        act(() => {
+          map.map.getBearing.mockReturnValue(120);
+          map.map.isEasing.mockReturnValue(false);
+          map.handlers.current.onMoveEnd({
+            target: map.map,
+          } as unknown as MapboxEvent & EventData);
+        });
+        expect(viewportWrites).toBe(1);
+        expect(store.get(mapViewportAtom).bearing).toBeCloseTo(120);
+        expect(store.get(map3DBusyAtom)).toBe(false);
+        paintFrame();
+        expect(map.map.easeTo).toHaveBeenCalledTimes(2);
+        expect(map.map.jumpTo).not.toHaveBeenCalled();
+        expect(map.getSource("main-features")?.data).toBe(networkData);
+        expect(map.getSource("icons")?.data).toBe(iconData);
+        expect(map.setStyle).toHaveBeenCalledTimes(1);
+      } finally {
+        unsubscribeRequests();
+        unsubscribeViewport();
+      }
+    },
+  );
+
+  it("uses an immediate orbit when reduced motion is preferred", async () => {
+    const mediaQuery = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const preference = vi
+      .spyOn(window, "matchMedia")
+      .mockImplementation((query) => ({
+        ...mediaQuery,
+        media: query,
+        matches: query === "(prefers-reduced-motion: reduce)",
+      }));
+    try {
+      const { map, store } = await mountMap(false);
+      startMiddleDrag(map);
+      moveMiddleDrag();
       paintFrame();
-      expect(map.map.jumpTo).toHaveBeenCalledTimes(2);
+
+      await waitFor(() => {
+        expect(map.map.jumpTo).toHaveBeenCalledWith({
+          bearing: 16,
+          pitch: 0,
+        });
+        expect(store.get(mapPitchRequestAtom)).toBeNull();
+      });
       expect(map.map.easeTo).not.toHaveBeenCalled();
     } finally {
-      unsubscribeRequests();
-      unsubscribeViewport();
+      preference.mockRestore();
     }
   });
 
@@ -234,6 +302,7 @@ describe("middle-button camera drag", () => {
     expect(store.get(mapCameraDraggingAtom)).toBe(false);
     expect(store.get(mapPitchRequestAtom)).toBeNull();
     expect(map.map.jumpTo).not.toHaveBeenCalled();
+    expect(map.map.easeTo).not.toHaveBeenCalled();
   });
 
   it("prevents middle-button autoscroll without blocking the wheel", async () => {

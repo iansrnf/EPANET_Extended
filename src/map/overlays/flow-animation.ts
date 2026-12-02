@@ -337,8 +337,9 @@ export class FlowAnimation {
     }
 
     this.pipes = pipes;
-    this.reprojectPaths();
-    if (!this.pathGroups.length && !this.pipes.length) {
+    this.projectionDirty = true;
+    if (!this.pipes.length) {
+      this.pathGroups = [];
       this.stop();
     } else if (this.frame === null) {
       this.previousFrame = null;

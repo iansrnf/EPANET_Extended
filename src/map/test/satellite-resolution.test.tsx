@@ -84,24 +84,34 @@ describe("Mapbox satellite resolution", () => {
   });
 
   it.each([false, true])(
-    "preserves provider resolution when signed in is %s",
+    "targets 90 percent imagery detail when signed in is %s",
     async (isSignedIn) => {
       const map = await renderSatelliteMap({ isSignedIn });
       const style = map.setStyle.mock.lastCall?.[0];
 
-      expect(style?.sources["mapbox-satellite"]).toEqual(
-        SATELLITE_STYLE.sources["mapbox-satellite"],
-      );
+      expect(style?.sources["mapbox-satellite"]).toEqual({
+        ...SATELLITE_STYLE.sources["mapbox-satellite"],
+        tileSize: 256 / 0.9,
+      });
+      expect(
+        256 /
+          (style?.sources["mapbox-satellite"] as { tileSize: number }).tileSize,
+      ).toBeCloseTo(0.9);
       expect(
         style?.layers.find((layer) => layer.id === "satellite"),
       ).toMatchObject({ paint: { "raster-resampling": "linear" } });
+      expect(SATELLITE_STYLE.sources["mapbox-satellite"]).toMatchObject({
+        tileSize: 256,
+      });
     },
   );
 
   it.each([false, true])(
-    "keeps satellite tiles unchanged when signing in becomes %s",
+    "keeps the 90% satellite detail target when signing in becomes %s",
     async (isSignedIn) => {
       const map = await renderSatelliteMap({ isSignedIn: !isSignedIn });
+      const source =
+        map.setStyle.mock.lastCall?.[0].sources["mapbox-satellite"];
       map.map.addSource.mockClear();
       map.map.removeSource.mockClear();
       map.map.addLayer.mockClear();
@@ -117,9 +127,14 @@ describe("Mapbox satellite resolution", () => {
       expect(map.map.addLayer).not.toHaveBeenCalled();
       expect(map.map.removeLayer).not.toHaveBeenCalled();
       expect(map.setStyle).toHaveBeenCalledTimes(1);
-      expect(
-        map.setStyle.mock.lastCall?.[0].sources["mapbox-satellite"],
-      ).toEqual(SATELLITE_STYLE.sources["mapbox-satellite"]);
+      expect(map.setStyle.mock.lastCall?.[0].sources["mapbox-satellite"]).toBe(
+        source,
+      );
+      expect(source).toEqual({
+        ...SATELLITE_STYLE.sources["mapbox-satellite"],
+        tileSize: 256 / 0.9,
+      });
+      expect(256 / (source as { tileSize: number }).tileSize).toBeCloseTo(0.9);
     },
   );
 });

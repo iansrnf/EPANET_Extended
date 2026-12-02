@@ -200,6 +200,9 @@ export const MapCanvas = memo(function MapCanvas({
 
   useEffect(() => {
     const gesture = cameraGestureRef.current;
+    const motionPreference = window.matchMedia(
+      "(prefers-reduced-motion: reduce)",
+    );
     let frame: number | null = null;
     let pendingCamera: { bearing: number; pitch: number } | null = null;
     const cancelFrame = () => {
@@ -210,12 +213,15 @@ export const MapCanvas = memo(function MapCanvas({
       cancelFrame();
       const camera = pendingCamera;
       pendingCamera = null;
-      if (camera && gesture.middleMouseActive) orbitMap(camera);
+      if (camera && gesture.middleMouseActive) {
+        orbitMap({ ...camera, reducedMotion: motionPreference.matches });
+      }
     };
     const saveFinalViewport = () => {
       const map = mapRef.current;
       if (
         map?.isAlive() &&
+        !map.map.isEasing() &&
         store.get(mapPitchRequestAtom)?.bearing === undefined
       )
         saveViewport(map.map);

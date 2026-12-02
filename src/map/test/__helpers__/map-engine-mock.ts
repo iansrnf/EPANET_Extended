@@ -22,6 +22,7 @@ type FeatureState = Record<string, string | boolean | number>;
 class MapTestEngine {
   handlers: React.MutableRefObject<MapHandlers>;
   restoreContext: () => void;
+  setTransformRequest = vi.fn();
   private removed = false;
   private sources: Map<string, GeoJSONSourceRaw> = new Map();
   private runtimeSources = new Map<string, mapboxgl.AnySourceData>();
@@ -123,6 +124,7 @@ class MapTestEngine {
       },
     ),
     easeTo: vi.fn(),
+    isEasing: vi.fn().mockReturnValue(false),
     jumpTo: vi.fn(),
     getStyle: vi.fn().mockReturnValue({ layers: [] }),
     removeLayer: vi.fn(),

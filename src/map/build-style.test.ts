@@ -23,7 +23,7 @@ describe("buildBaseStyle", () => {
     { basemap: basemaps.satellite, projection: { name: "globe" as const } },
     { basemap: basemaps.black, projection: undefined },
   ])(
-    "keeps $basemap.name tiles while using an overlay-compatible projection",
+    "targets 90 percent $basemap.name imagery detail while preserving provider metadata",
     async ({ basemap, projection }) => {
       const providerStyle: Style = {
         version: 8,
@@ -69,14 +69,21 @@ describe("buildBaseStyle", () => {
       });
 
       expect(style.projection).toEqual({ name: "mercator" });
-      expect(style.sources).toEqual(originalStyle.sources);
+      expect(style.sources).toEqual({
+        ...originalStyle.sources,
+        imagery: { ...originalStyle.sources.imagery, tileSize: 512 / 0.9 },
+      });
+      expect(
+        512 / (style.sources.imagery as { tileSize: number }).tileSize,
+      ).toBeCloseTo(0.9);
       expect(style.layers).toEqual(originalStyle.layers);
       expect(providerStyle).toEqual(originalStyle);
+      expect(validate(style as never)).toEqual([]);
     },
   );
 
   it.each([basemaps.googleBlack, basemaps.googleSatellite])(
-    "keeps $name tile dimensions and opacity with the same projection",
+    "targets 90 percent $name imagery detail while preserving tile URLs and opacity",
     async (basemap) => {
       vi.mocked(getGoogleMapsSession).mockResolvedValue({
         session: "session",
@@ -103,15 +110,89 @@ describe("buildBaseStyle", () => {
       expect(style.projection).toEqual({ name: "mercator" });
       expect(style.sources.googleMapsSource1).toMatchObject({
         tiles: ["https://example.com/{z}/{x}/{y}.png"],
-        tileSize: 512,
+        tileSize: 512 / 0.9,
         maxzoom: 22,
       });
+      expect(
+        512 /
+          (style.sources.googleMapsSource1 as { tileSize: number }).tileSize,
+      ).toBeCloseTo(0.9);
       expect(style.layers[1]).toMatchObject({
         type: "raster",
         paint: { "raster-opacity": 0.7 },
       });
     },
   );
+
+  it("targets 90% default raster detail without changing vector or terrain sources", async () => {
+    const providerStyle: Style = {
+      version: 8,
+      name: "Mixed provider style",
+      metadata: { "provider:version": "original" },
+      sources: {
+        imagery: {
+          type: "raster",
+          tiles: ["https://example.com/imagery/{z}/{x}/{y}.jpg"],
+          bounds: [-125, 25, -66, 50],
+          attribution: "Provider imagery",
+          minzoom: 0,
+          maxzoom: 19,
+          scheme: "tms",
+        },
+        streets: {
+          type: "vector",
+          url: "mapbox://mapbox.mapbox-streets-v8",
+        },
+        terrain: {
+          type: "raster-dem",
+          tiles: ["https://example.com/terrain/{z}/{x}/{y}.png"],
+          tileSize: 512,
+          maxzoom: 14,
+          encoding: "mapbox",
+        },
+      },
+      layers: [
+        { id: "imagery", type: "raster", source: "imagery" },
+        {
+          id: "roads",
+          type: "line",
+          source: "streets",
+          "source-layer": "road",
+        },
+      ],
+    };
+    const originalStyle = structuredClone(providerStyle);
+    vi.stubGlobal("fetch", () =>
+      Promise.resolve({ ok: true, json: () => Promise.resolve(providerStyle) }),
+    );
+    const layer: ILayerConfig = {
+      ...basemaps.satellite,
+      id: "basemap",
+      at: "a0",
+      visibility: true,
+      labelVisibility: true,
+      tms: false,
+    };
+
+    const style = await buildBaseStyle({
+      layerConfigs: new Map([[layer.id, layer]]),
+      translate: (key) => key,
+    });
+
+    expect(style.sources.imagery).toEqual({
+      ...originalStyle.sources.imagery,
+      tileSize: 512 / 0.9,
+    });
+    expect(
+      512 / (style.sources.imagery as { tileSize: number }).tileSize,
+    ).toBeCloseTo(0.9);
+    expect(style.sources.streets).toBe(providerStyle.sources.streets);
+    expect(style.sources.terrain).toBe(providerStyle.sources.terrain);
+    expect(style.metadata).toEqual(originalStyle.metadata);
+    expect(style.layers).toEqual(originalStyle.layers);
+    expect(providerStyle).toEqual(originalStyle);
+    expect(validate(style as never)).toEqual([]);
+  });
 });
 
 // Mapbox rejects an invalid paint/layout expression at setStyle time and drops the whole

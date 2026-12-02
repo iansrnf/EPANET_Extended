@@ -120,6 +120,7 @@ export class MapEngine {
   map: mapboxgl.Map;
   handlers: HandlersRef;
   overlay: MapboxOverlay;
+  private requestTransform?: mapboxgl.TransformRequestFunction;
   private idleCallback: ((settledCleanly: boolean) => void) | null = null;
   private idleTimer: ReturnType<typeof setTimeout> | null = null;
   private idleDisturbed = false;
@@ -130,6 +131,7 @@ export class MapEngine {
     onControlClick,
     onContextRestored,
     initialViewport,
+    transformRequest,
     compactAttribution = false,
     attributionPosition = "bottom-right",
   }: {
@@ -138,6 +140,7 @@ export class MapEngine {
     onControlClick: (event: CustomMapControlClick) => void;
     onContextRestored: () => void;
     initialViewport?: InitialViewport;
+    transformRequest?: mapboxgl.TransformRequestFunction;
     compactAttribution?: boolean;
     attributionPosition?: Parameters<MapboxMap["addControl"]>[1];
   }) {
@@ -149,10 +152,13 @@ export class MapEngine {
       bearing: initialViewport?.bearing ?? 0,
     };
 
+    this.requestTransform = transformRequest;
     const map = new mapboxgl.Map({
       container: element,
       ...MAP_OPTIONS,
       ...defaultStart,
+      transformRequest: (url, resourceType) =>
+        this.requestTransform?.(url, resourceType) ?? { url },
     });
 
     this.overlay = new MapboxOverlay({
@@ -211,6 +217,10 @@ export class MapEngine {
     map.on("webglcontextrestored", onContextRestored);
 
     this.map = map;
+  }
+
+  setTransformRequest(transformRequest: mapboxgl.TransformRequestFunction) {
+    this.requestTransform = transformRequest;
   }
 
   setStyle(style: Style): Promise<void> {

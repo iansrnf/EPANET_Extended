@@ -67,6 +67,7 @@ import { buildZoneColorExpression } from "src/map/layers/zones";
 import { mapPitchRequestAtom } from "src/state/map-view";
 import { updateTerrain } from "./terrain";
 import { updateMapCameraGestures } from "./map-3d-gestures";
+import { createRasterTileRequestTransform } from "src/lib/map-raster-resolution";
 
 import { useTranslate } from "src/hooks/use-translate";
 import { useTranslateUnit } from "src/hooks/use-translate-unit";
@@ -461,6 +462,58 @@ export const useMapStateUpdates = (map: MapEngine | null) => {
         });
       }
 
+      const locationRequest = mapState.deviceLocationViewportRequest;
+      if (
+        hasNewDeviceLocationViewportRequest &&
+        locationRequest &&
+        store.get(deviceLocationViewportRequestAtom) === locationRequest
+      ) {
+        const shouldCenter =
+          !locationRequest.initial ||
+          (store.get(deviceLocationNavigationRevisionAtom) ===
+            locationRequest.navigationRevision &&
+            store.get(mapViewportAtom) === locationRequest.expectedViewport);
+        if (shouldCenter) {
+          map.map.easeTo({
+            center: locationRequest.center,
+            zoom: locationRequest.zoom,
+            duration: locationRequest.duration,
+          });
+        }
+        setDeviceLocationViewportRequest((current) =>
+          current === locationRequest ? null : current,
+        );
+      }
+
+      const pitchRequest = mapState.pitchRequest;
+      if (
+        hasNewPitchRequest &&
+        pitchRequest &&
+        store.get(mapPitchRequestAtom) === pitchRequest
+      ) {
+        if (pitchRequest.duration === 0 && pitchRequest.bearing !== undefined) {
+          map.map.jumpTo({
+            pitch: pitchRequest.pitch,
+            bearing: pitchRequest.bearing,
+          });
+        } else {
+          map.map.easeTo({
+            pitch: pitchRequest.pitch,
+            duration: pitchRequest.duration,
+            ...(pitchRequest.bearing === undefined
+              ? {}
+              : {
+                  bearing: pitchRequest.bearing,
+                  easeId: "map-camera-orbit",
+                  easing: easeOutCameraOrbit,
+                }),
+          });
+        }
+        setPitchRequest((current) =>
+          current === pitchRequest ? null : current,
+        );
+      }
+
       if (hasNewDefaultColors && !hasNewStyles) {
         updateDefaultMapColors(
           map,
@@ -829,54 +882,6 @@ export const useMapStateUpdates = (map: MapEngine | null) => {
         );
       }
 
-      const locationRequest = mapState.deviceLocationViewportRequest;
-      if (
-        hasNewDeviceLocationViewportRequest &&
-        locationRequest &&
-        store.get(deviceLocationViewportRequestAtom) === locationRequest
-      ) {
-        const shouldCenter =
-          !locationRequest.initial ||
-          (store.get(deviceLocationNavigationRevisionAtom) ===
-            locationRequest.navigationRevision &&
-            store.get(mapViewportAtom) === locationRequest.expectedViewport);
-        if (shouldCenter) {
-          map.map.easeTo({
-            center: locationRequest.center,
-            zoom: locationRequest.zoom,
-            duration: locationRequest.duration,
-          });
-        }
-        setDeviceLocationViewportRequest((current) =>
-          current === locationRequest ? null : current,
-        );
-      }
-
-      const pitchRequest = mapState.pitchRequest;
-      if (
-        hasNewPitchRequest &&
-        pitchRequest &&
-        store.get(mapPitchRequestAtom) === pitchRequest
-      ) {
-        if (pitchRequest.duration === 0 && pitchRequest.bearing !== undefined) {
-          map.map.jumpTo({
-            pitch: pitchRequest.pitch,
-            bearing: pitchRequest.bearing,
-          });
-        } else {
-          map.map.easeTo({
-            pitch: pitchRequest.pitch,
-            duration: pitchRequest.duration,
-            ...(pitchRequest.bearing === undefined
-              ? {}
-              : { bearing: pitchRequest.bearing }),
-          });
-        }
-        setPitchRequest((current) =>
-          current === pitchRequest ? null : current,
-        );
-      }
-
       const animateFlow =
         mapState.flowAnimationEnabled !== false &&
         mapState.ephemeralState.type === "none";
@@ -1048,6 +1053,7 @@ const applyStyles = withDebugInstrumentation(
     const baseStyle = await buildStyle(mapState, translate, gisData);
     await mapOperations.prepare?.();
 
+    map.setTransformRequest(createRasterTileRequestTransform(baseStyle));
     map.suspendOverlayStyleReactions();
     resetMapState(map);
     await mapOperations.applyStyle(map, baseStyle);
@@ -1427,3 +1433,6 @@ function updateGrid({
     scaleControlRef.current = null;
   }
 }
+
+const easeOutCameraOrbit = (progress: number): number =>
+  1 - Math.pow(1 - progress, 3);

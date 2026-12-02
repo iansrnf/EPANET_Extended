@@ -16,7 +16,7 @@ describe("orbitMap", () => {
     expect(store.get(mapPitchRequestAtom)).toEqual({
       bearing: -170,
       pitch: 0,
-      duration: 0,
+      duration: 120,
     });
     expect(store.get(isMap3DAtom)).toBe(false);
   });
@@ -32,7 +32,7 @@ describe("orbitMap", () => {
     expect(store.get(mapPitchRequestAtom)).toEqual({
       bearing: 160,
       pitch: expected,
-      duration: 0,
+      duration: 120,
     });
     expect(store.get(isMap3DAtom)).toBe(true);
   });
@@ -45,6 +45,21 @@ describe("orbitMap", () => {
     orbitMap(store.get, store.set, { bearing: 10, pitch: 0 });
     expect(store.get(hoveredAssetIdAtom)).toBeNull();
     expect(store.get(deviceLocationNavigationRevisionAtom)).toBe(5);
+  });
+
+  it("keeps reduced-motion rotation immediate and 2D flat", () => {
+    const store = createStore();
+    orbitMap(store.get, store.set, {
+      bearing: 190,
+      pitch: 70,
+      reducedMotion: true,
+    });
+    expect(store.get(mapPitchRequestAtom)).toEqual({
+      bearing: -170,
+      pitch: 0,
+      duration: 0,
+    });
+    expect(store.get(isMap3DAtom)).toBe(false);
   });
 
   it.each([gridPreviewAtom, map3DFlatteningAtom])(

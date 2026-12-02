@@ -14,7 +14,11 @@ import {
 export const orbitMap = (
   get: Getter,
   set: Setter,
-  { bearing, pitch }: { bearing: number; pitch: number },
+  {
+    bearing,
+    pitch,
+    reducedMotion = false,
+  }: { bearing: number; pitch: number; reducedMotion?: boolean },
 ) => {
   if (
     get(showGridAtom) ||
@@ -29,7 +33,7 @@ export const orbitMap = (
   set(mapPitchRequestAtom, {
     bearing: ((((bearing + 180) % 360) + 360) % 360) - 180,
     pitch: get(isMap3DAtom) ? Math.max(0, Math.min(MAX_MAP_PITCH, pitch)) : 0,
-    duration: 0,
+    duration: reducedMotion ? 0 : 120,
   });
 };
 

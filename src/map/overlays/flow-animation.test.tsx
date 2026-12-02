@@ -303,6 +303,51 @@ describe("flow animation", () => {
     expect(fixture.getAllValues).toHaveBeenCalledTimes(1);
   });
 
+  it("coalesces source refreshes and camera moves into one projection per painted frame", () => {
+    const fixture = createFixture();
+    fixture.animation.update(fixture.options);
+    vi.advanceTimersByTime(0);
+    expect(fixture.project).not.toHaveBeenCalled();
+    fixture.renderFrame(0);
+    fixture.project.mockClear();
+    fixture.context.moveTo.mockClear();
+    fixture.context.clearRect.mockClear();
+    fixture.emit("movestart");
+
+    for (let index = 0; index < 4; index++) {
+      fixture.queryRenderedFeatures.mockReturnValue([
+        {
+          id: index % 2 === 0 ? IDS.P1 : IDS.P2,
+          source: "main-features",
+        },
+      ]);
+      fixture.projection.offsetY = (index + 1) * 5;
+      fixture.emit("move");
+      fixture.emit("sourcedata", { sourceId: "main-features" });
+      vi.advanceTimersByTime(150);
+      fixture.emit("render");
+    }
+
+    expect(fixture.queryRenderedFeatures).toHaveBeenCalledTimes(5);
+    expect(fixture.project).not.toHaveBeenCalled();
+    expect(fixture.context.clearRect).not.toHaveBeenCalled();
+    fixture.renderFrame(16);
+    expect(fixture.project).not.toHaveBeenCalled();
+    fixture.renderFrame(100);
+
+    expect(fixture.project).toHaveBeenCalledTimes(2);
+    expect(fixture.context.moveTo.mock.calls.some(([, y]) => y === 170)).toBe(
+      true,
+    );
+    expect(fixture.getAllValues).toHaveBeenCalledTimes(1);
+    fixture.project.mockClear();
+    fixture.context.stroke.mockClear();
+    fixture.renderFrame(200);
+    expect(fixture.project).not.toHaveBeenCalled();
+    expect(fixture.context.stroke).toHaveBeenCalled();
+    expect(fixture.frames.size).toBe(1);
+  });
+
   it("defers flow work during a terrain camera move and resumes the latest results once", () => {
     const fixture = createFixture();
     fixture.animation.update(fixture.options);

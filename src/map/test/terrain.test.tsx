@@ -220,9 +220,12 @@ describe("3D terrain", () => {
     });
 
     await waitFor(() => {
-      expect(map.map.jumpTo).toHaveBeenLastCalledWith({
+      expect(map.map.easeTo).toHaveBeenLastCalledWith({
         pitch: 47,
         bearing: 0,
+        duration: 120,
+        easeId: "map-camera-orbit",
+        easing: expect.any(Function),
       });
       expect(store.get(mapPitchRequestAtom)).toBeNull();
     });
@@ -232,14 +235,17 @@ describe("3D terrain", () => {
     expect(map.getSource("icons")?.data).toBe(iconData);
     expect(store.get(mapViewportAtom)).toBe(viewport);
     expect(map.setStyle).toHaveBeenCalledTimes(1);
-    expect(map.map.easeTo).not.toHaveBeenCalled();
+    expect(map.map.jumpTo).not.toHaveBeenCalled();
 
     act(() => orbitMap(store.get, store.set, { bearing: 0, pitch: 0 }));
 
     await waitFor(() =>
-      expect(map.map.jumpTo).toHaveBeenLastCalledWith({
+      expect(map.map.easeTo).toHaveBeenLastCalledWith({
         pitch: 0,
         bearing: 0,
+        duration: 120,
+        easeId: "map-camera-orbit",
+        easing: expect.any(Function),
       }),
     );
     finishPitch(map, 0);

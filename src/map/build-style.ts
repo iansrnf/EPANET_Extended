@@ -7,6 +7,7 @@ import {
 } from "src/lib/layer-config-adapters";
 import { emptyFeatureCollection } from "src/lib/constants";
 import { addGoogleStyle } from "src/lib/google-map-style";
+import { withLowerRasterTileDetail } from "src/lib/map-raster-resolution";
 
 function getEmptyStyle() {
   const style: Style = {
@@ -73,7 +74,10 @@ export async function buildBaseStyle({
     }
   }
 
-  return { ...style, projection: { name: "mercator" } };
+  return {
+    ...withLowerRasterTileDetail(style),
+    projection: { name: "mercator" },
+  };
 }
 
 export function defineEmptySources(style: Style) {

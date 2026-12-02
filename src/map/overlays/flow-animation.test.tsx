@@ -467,6 +467,116 @@ describe("flow animation", () => {
     expect(fixture.frames.size).toBe(1);
   });
 
+  it("suspends queued flow work immediately and resumes only the latest results once", () => {
+    const fixture = createFixture();
+    fixture.animation.update(fixture.options);
+    vi.advanceTimersByTime(0);
+    fixture.renderFrame(0);
+    fixture.emit("sourcedata", { sourceId: "main-features" });
+    expect(fixture.frames.size).toBe(1);
+    expect(vi.getTimerCount()).toBe(1);
+    fixture.context.clearRect.mockClear();
+    fixture.context.stroke.mockClear();
+    fixture.queryRenderedFeatures.mockClear();
+    fixture.project.mockClear();
+    const scan = vi.spyOn(fixture.assets, "values").mockImplementation(() => {
+      throw new Error("Suspended animation must not scan the model");
+    });
+    const lookup = vi.spyOn(fixture.assets, "get");
+
+    fixture.animation.setSuspended(true);
+
+    expect(fixture.frames.size).toBe(0);
+    expect(vi.getTimerCount()).toBe(0);
+    expect(fixture.context.clearRect).toHaveBeenCalled();
+    const skippedResults = {
+      getPipe: vi.fn(() => ({ flow: 2, status: "open" })),
+      getAllValues: vi.fn(() => new Float32Array([2])),
+    };
+    const latestResults = {
+      getPipe: vi.fn(() => ({ flow: 10, status: "open" })),
+      getAllValues: vi.fn(() => new Float32Array([10])),
+    };
+    fixture.animation.update({
+      ...fixture.options,
+      results: skippedResults as unknown as ResultsReader,
+    });
+    fixture.animation.update({
+      ...fixture.options,
+      results: latestResults as unknown as ResultsReader,
+    });
+    fixture.animation.setSuspended(true);
+    for (let frame = 0; frame < 3; frame++) {
+      fixture.emit("sourcedata", { sourceId: "main-features" });
+      fixture.emit("resize");
+      fixture.emit("render");
+      vi.advanceTimersByTime(100);
+      fixture.renderFrame(frame * 100);
+    }
+
+    expect(fixture.frames.size).toBe(0);
+    expect(vi.getTimerCount()).toBe(0);
+    expect(fixture.queryRenderedFeatures).not.toHaveBeenCalled();
+    expect(fixture.project).not.toHaveBeenCalled();
+    expect(fixture.context.stroke).not.toHaveBeenCalled();
+    expect(lookup).not.toHaveBeenCalled();
+    expect(scan).not.toHaveBeenCalled();
+    expect(skippedResults.getPipe).not.toHaveBeenCalled();
+    expect(skippedResults.getAllValues).not.toHaveBeenCalled();
+    expect(latestResults.getPipe).not.toHaveBeenCalled();
+    expect(latestResults.getAllValues).not.toHaveBeenCalled();
+
+    fixture.animation.setSuspended(false);
+    fixture.animation.setSuspended(false);
+    vi.advanceTimersByTime(0);
+    fixture.renderFrame(300);
+    fixture.emit("render");
+    vi.advanceTimersByTime(100);
+
+    expect(fixture.queryRenderedFeatures).toHaveBeenCalledTimes(1);
+    expect(latestResults.getPipe).toHaveBeenCalledTimes(1);
+    expect(latestResults.getAllValues).toHaveBeenCalledTimes(1);
+    expect(skippedResults.getPipe).not.toHaveBeenCalled();
+    expect(skippedResults.getAllValues).not.toHaveBeenCalled();
+    expect(lookup).toHaveBeenCalledTimes(1);
+    expect(scan).not.toHaveBeenCalled();
+    expect(fixture.project).toHaveBeenCalledTimes(2);
+    expect(fixture.context.stroke).toHaveBeenCalled();
+    expect(fixture.frames.size).toBe(1);
+  });
+
+  it("keeps user-disabled flow stopped after suspension ends", () => {
+    const fixture = createFixture();
+    fixture.animation.update(fixture.options);
+    vi.advanceTimersByTime(0);
+    fixture.renderFrame(0);
+    fixture.animation.setSuspended(true);
+    fixture.animation.update({ ...fixture.options, enabled: false });
+    fixture.queryRenderedFeatures.mockClear();
+    fixture.project.mockClear();
+    fixture.context.stroke.mockClear();
+
+    fixture.animation.setSuspended(false);
+    fixture.animation.setSuspended(false);
+    fixture.emit("sourcedata", { sourceId: "main-features" });
+    fixture.emit("render");
+    vi.advanceTimersByTime(1000);
+    fixture.renderFrame(1000);
+
+    expect(fixture.frames.size).toBe(0);
+    expect(vi.getTimerCount()).toBe(0);
+    expect(fixture.queryRenderedFeatures).not.toHaveBeenCalled();
+    expect(fixture.project).not.toHaveBeenCalled();
+    expect(fixture.context.stroke).not.toHaveBeenCalled();
+
+    fixture.animation.update(fixture.options);
+    vi.advanceTimersByTime(0);
+    fixture.renderFrame(1100);
+    expect(fixture.queryRenderedFeatures).toHaveBeenCalledTimes(1);
+    expect(fixture.context.stroke).toHaveBeenCalled();
+    expect(fixture.frames.size).toBe(1);
+  });
+
   it("keeps 2D particles moving throughout a camera drag", () => {
     const fixture = createFixture();
     fixture.animation.update(fixture.options);

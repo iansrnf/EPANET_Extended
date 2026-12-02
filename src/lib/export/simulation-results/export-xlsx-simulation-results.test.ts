@@ -59,6 +59,59 @@ describe("exportXlsxSimulationResults", () => {
     expect(rows[0]).toEqual(["id", "type", "00:00", "01:30", "03:00"]);
   });
 
+  it.each([
+    ["m", 10, 14.22295],
+    ["ft", 10, 4.33515],
+    ["kPa", 100, 14.5038],
+    ["bar", 1, 14.5038],
+    ["psi", 10, 10],
+  ] as const)(
+    "exports labeled PSI pressure from recorded %s units without changing source values",
+    async (pressureUnit, pressure, expectedPsi) => {
+      const IDS = { J1: 1 } as const;
+      const model = HydraulicModelBuilder.with()
+        .aJunction(IDS.J1, { label: "J1" })
+        .build();
+      const source = makeTimeSeries([pressure, 0, -pressure]);
+      const reader = makeResultsReader(
+        3,
+        3600,
+        {
+          [`${IDS.J1}:pressure`]: source,
+          [`${IDS.J1}:head`]: makeTimeSeries([100, 101, 102]),
+        },
+        pressureUnit,
+      );
+      const { fileHandle, getWorkbook } = makeFileHandle();
+
+      await exportXlsxSimulationResults("net", fileHandle, model, reader, {
+        nodeProperties: ["pressure", "head"],
+        linkProperties: [],
+        nodePressureUnit: "psi",
+      });
+
+      const workbook = getWorkbook();
+      expect(workbook.SheetNames).toEqual(["Pressure (psi)", "Head"]);
+      const rows = sheetRows(workbook, "Pressure (psi)");
+      expect(rows[0]).toEqual([
+        "id",
+        "type",
+        "00:00 (psi)",
+        "01:00 (psi)",
+        "02:00 (psi)",
+      ]);
+      expect(rows[1][2]).toBeCloseTo(expectedPsi, 3);
+      expect(rows[1][3]).toBe(0);
+      expect(rows[1][4]).toBeCloseTo(-expectedPsi, 3);
+      expect(sheetRows(workbook, "Head")).toEqual([
+        ["id", "type", "00:00", "01:00", "02:00"],
+        ["J1", "junction", 100, 101, 102],
+      ]);
+      expect(Array.from(source.values)).toEqual([pressure, 0, -pressure]);
+      expect(reader.iterateTimeSeries).toHaveBeenCalledOnce();
+    },
+  );
+
   it("writes node metrics only for nodes and link metrics only for links", async () => {
     const IDS = { J1: 1, P1: 2 } as const;
     const model = HydraulicModelBuilder.with()
@@ -308,10 +361,12 @@ const makeResultsReader = (
   timestepCount: number,
   reportingTimeStep: number,
   data: Record<string, TimeSeries | null>,
+  pressureUnits: EPSResultsReader["pressureUnits"] = "m",
 ): EPSResultsReader =>
   ({
     timestepCount,
     reportingTimeStep,
+    pressureUnits,
     iterateTimeSeries: vi.fn(
       async (
         assets: Map<

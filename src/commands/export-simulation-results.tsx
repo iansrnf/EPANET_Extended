@@ -18,6 +18,7 @@ export type ExportSimulationResultsOptions = {
   selectedAssets: Set<number>;
   nodeProperties: ExportSimulationResultsProperties[];
   linkProperties: ExportSimulationResultsProperties[];
+  nodePressureUnit?: "psi";
   onProgress: (
     progress: number,
     property: ExportSimulationResultsProperties,

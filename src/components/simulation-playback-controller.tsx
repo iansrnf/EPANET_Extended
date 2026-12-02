@@ -40,7 +40,11 @@ export const SimulationPlaybackController = () => {
 
 const stopPlaybackOnDialogOpenAtom = atomEffect((get) => {
   const dialog = get(dialogAtom);
-  if (dialog !== null && dialog.type !== "loggerPressureChart")
+  if (
+    dialog !== null &&
+    dialog.type !== "loggerPressureChart" &&
+    dialog.type !== "customGraph"
+  )
     get.peek(stopPlaybackCommandAtom).fn?.("auto");
 });
 

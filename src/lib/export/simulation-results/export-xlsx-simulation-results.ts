@@ -8,6 +8,7 @@ import {
 } from "../types";
 import { FileSystemHelpers } from "src/infra/storage";
 import { NUM_DECIMAL_PLACES } from "../constants";
+import { pressureToPsiFactor } from "src/map/symbology/pressure-properties";
 
 export const exportXlsxSimulationResults = async (
   networkName: string,
@@ -19,10 +20,17 @@ export const exportXlsxSimulationResults = async (
   const { nodeProperties, linkProperties, onProgress, signal } = options;
   const selectedAssets = options.selectedAssets ?? new Set<number>();
   const properties = combineMetrics(nodeProperties, linkProperties);
+  const nodePressureFactor = options.nodePressureUnit
+    ? pressureToPsiFactor(resultsReader.pressureUnits)
+    : 1;
 
   signal?.throwIfAborted();
 
-  const sheetNames = properties.map((m) => METRIC_SHEET_NAMES[m]);
+  const sheetNames = properties.map((metric) =>
+    metric === "pressure" && options.nodePressureUnit
+      ? `${METRIC_SHEET_NAMES[metric]} (${options.nodePressureUnit})`
+      : METRIC_SHEET_NAMES[metric],
+  );
   const stream = await fileHandle.createWritable();
 
   const numTimestepCols = resultsReader.timestepCount;
@@ -51,6 +59,14 @@ export const exportXlsxSimulationResults = async (
     resultsReader.reportingTimeStep,
     colLetters,
   );
+  const pressureHeaderRowXml = options.nodePressureUnit
+    ? buildHeaderRowXml(
+        resultsReader.timestepCount,
+        resultsReader.reportingTimeStep,
+        colLetters,
+        options.nodePressureUnit,
+      )
+    : headerRowXml;
 
   const BATCH_SIZE = 128 * 1024;
   const rowBufferSize = Math.max(64 * 1024, totalCols * 50);
@@ -142,6 +158,7 @@ export const exportXlsxSimulationResults = async (
     metric: ExportSimulationResultsProperties,
   ) => {
     const rowStr = String(rowIndex);
+    const valueFactor = metric === "pressure" ? nodePressureFactor : 1;
 
     writeBuf(XML_ROW_OPEN);
     writeAsciiStr(rowStr);
@@ -176,7 +193,7 @@ export const exportXlsxSimulationResults = async (
         writeBuf(colLetterBytes[i + 2]);
         writeAsciiStr(rowStr);
         writeBuf(XML_NUM_MID);
-        writeNumber(values[i]);
+        writeNumber(values[i] * valueFactor);
         writeBuf(XML_NUM_END);
       }
     }
@@ -238,7 +255,9 @@ export const exportXlsxSimulationResults = async (
                 metric as ExportSimulationResultsProperties,
               );
               currentEntry = openSheetEntry(zip, sheetIndex + 1);
-              batchOffset = encodeIntoBatch(headerRowXml);
+              batchOffset = encodeIntoBatch(
+                metric === "pressure" ? pressureHeaderRowXml : headerRowXml,
+              );
               currentMetric = metric;
               rowCount = 1;
               writtenMetrics.add(metric);
@@ -284,7 +303,11 @@ export const exportXlsxSimulationResults = async (
             for (let i = 0; i < properties.length; i++) {
               if (!writtenMetrics.has(properties[i])) {
                 const entry = openSheetEntry(zip, i + 1);
-                batchOffset = encodeIntoBatch(headerRowXml);
+                batchOffset = encodeIntoBatch(
+                  properties[i] === "pressure"
+                    ? pressureHeaderRowXml
+                    : headerRowXml,
+                );
                 flushBatch(entry);
                 closeSheetEntry(entry);
               }
@@ -334,12 +357,13 @@ const buildHeaderRowXml = (
   timestepCount: number,
   reportingTimeStep: number,
   colLetters: string[],
+  unitLabel?: string,
 ): string => {
   let xml = `<row r="1">`;
   xml += `<c r="${colLetters[0]}1" t="inlineStr"><is><t>id</t></is></c>`;
   xml += `<c r="${colLetters[1]}1" t="inlineStr"><is><t>type</t></is></c>`;
   for (let i = 0; i < timestepCount; i++) {
-    const time = formatTimestepTime(i, reportingTimeStep);
+    const time = `${formatTimestepTime(i, reportingTimeStep)}${unitLabel ? ` (${unitLabel})` : ""}`;
     xml += `<c r="${colLetters[i + 2]}1" t="inlineStr"><is><t>${time}</t></is></c>`;
   }
   xml += `</row>`;

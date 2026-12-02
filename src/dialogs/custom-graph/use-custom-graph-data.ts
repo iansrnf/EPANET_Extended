@@ -9,6 +9,7 @@ import type { Asset } from "src/hydraulic-model";
 import { type AssetType } from "@epanet-js/hydraulic-model";
 import { AssetTimeSeries } from "./types";
 import { GraphDefaultOptions } from "./default-options";
+import { pressureToPsiFactor } from "src/map/symbology/pressure-properties";
 
 const YIELD_INTERVAL = 100;
 const PROGRESS_THROTTLE_MS = 40;
@@ -128,8 +129,21 @@ export function useCustomGraphData(onProgress: (progress: number) => void) {
     };
 
     const completeLoad = async () => {
-      const nodeSeriesData = await fetchSeries(nodeIds, nodeProperty);
+      const nodeReaderProperty =
+        nodeProperty === "pressurePsi" ? "pressure" : nodeProperty;
+      let nodeSeriesData = await fetchSeries(nodeIds, nodeReaderProperty);
       if (!nodeSeriesData) return;
+
+      if (nodeProperty === "pressurePsi") {
+        const factor = pressureToPsiFactor(epsResultsReader.pressureUnits);
+        nodeSeriesData = nodeSeriesData.map((series) => ({
+          ...series,
+          timeSeries: {
+            ...series.timeSeries,
+            values: series.timeSeries.values.map((value) => value * factor),
+          },
+        }));
+      }
 
       const readerProperty =
         linkProperty === "flowAbsolute" ? "flow" : linkProperty;

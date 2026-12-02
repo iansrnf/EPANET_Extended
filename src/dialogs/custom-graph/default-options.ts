@@ -25,6 +25,12 @@ const SERIES_COLORS = [
 
 const NODE_PROPERTIES: PropertyOption<NodeProperty>[] = [
   { value: "pressure", labelKey: "pressure", quantityKey: "pressure" },
+  {
+    value: "pressurePsi",
+    labelKey: "pressure",
+    quantityKey: "pressure",
+    unit: "psi",
+  },
   { value: "head", labelKey: "head", quantityKey: "head" },
 ];
 

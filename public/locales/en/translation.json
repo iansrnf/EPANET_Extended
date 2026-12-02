@@ -2261,6 +2261,7 @@
     "tabularXlsx": "Microsoft Excel spreadsheet (.xlsx)",
     "nodeProperty": "Node attribute",
     "linkProperty": "Links attribute",
+    "currentValues": "Current values",
     "loading": "Loading data - {{1}}%",
     "flowAbsolute": "Flow (absolute)",
     "exporting": "Exporting - {{1}}%",

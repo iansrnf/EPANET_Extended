@@ -15,6 +15,7 @@ import {
   mapLoadingAtom,
   mapBackendFallbackAtom,
   mapViewportAtom,
+  flowAnimationSuspendedAtom,
 } from "src/state/map";
 import {
   deviceLocationNavigationRevisionAtom,
@@ -315,6 +316,19 @@ export const useMapStateUpdates = (map: MapEngine | null) => {
   const gridRef = useRef<Grid | null>(null);
   const scaleControlRef = useRef<BoundScaleControl | null>(null);
   const flowAnimationRef = useRef<FlowAnimation | null>(null);
+  useEffect(() => {
+    const suspendFlowAnimation = () => {
+      if (store.get(flowAnimationSuspendedAtom)) {
+        flowAnimationRef.current?.setSuspended(true);
+      }
+    };
+    const unsubscribe = store.sub(
+      flowAnimationSuspendedAtom,
+      suspendFlowAnimation,
+    );
+    suspendFlowAnimation();
+    return unsubscribe;
+  }, [map, store]);
   useEffect(() => {
     return () => {
       flowAnimationRef.current?.destroy();
@@ -888,6 +902,9 @@ export const useMapStateUpdates = (map: MapEngine | null) => {
       if (animateFlow && mapState.resultsReader && !flowAnimationRef.current) {
         flowAnimationRef.current = new FlowAnimation(map);
       }
+      if (store.get(flowAnimationSuspendedAtom)) {
+        flowAnimationRef.current?.setSuspended(true);
+      }
       flowAnimationRef.current?.setCameraDragging(mapState.cameraDragging);
       if (
         hasNewImport ||
@@ -905,6 +922,9 @@ export const useMapStateUpdates = (map: MapEngine | null) => {
           allowReducedMotion: mapState.flowAnimationEnabled === true,
           colors: mapState.flowAnimationColors,
         });
+      }
+      if (!store.get(flowAnimationSuspendedAtom)) {
+        flowAnimationRef.current?.setSuspended(false);
       }
       if (
         mapState.flowAnimationColors !== previousMapState.flowAnimationColors

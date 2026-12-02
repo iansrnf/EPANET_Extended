@@ -22,6 +22,8 @@ import {
   useCustomGraphExport,
 } from "./custom-graph";
 import { currentFileNameAtom } from "src/state";
+import { SimulationTimeline } from "src/components/simulation-timeline";
+import { CurrentStepValues } from "./custom-graph/current-step-values";
 
 export const CustomGraphDialog = ({ onClose }: { onClose: () => void }) => {
   const translate = useTranslate();
@@ -68,15 +70,24 @@ export const CustomGraphDialog = ({ onClose }: { onClose: () => void }) => {
     ) {
       opts.push(GraphDefaultOptions.QUALITY_OPTIONS[qualityType]);
     }
-    return opts.map((opt) => {
-      const label = translate(opt.labelKey);
-      const unit = opt.quantityKey ? units[opt.quantityKey] : undefined;
-      return {
-        value: opt.value,
-        label: unit ? `${label} (${translateUnit(unit)})` : label,
-      };
-    });
-  }, [translate, translateUnit, units, qualityType]);
+    const pressureOptionToHide =
+      units.pressure === "psi"
+        ? nodeProperty === "pressurePsi"
+          ? "pressure"
+          : "pressurePsi"
+        : null;
+    return opts
+      .filter((opt) => opt.value !== pressureOptionToHide)
+      .map((opt) => {
+        const label = translate(opt.labelKey);
+        const unit =
+          opt.unit ?? (opt.quantityKey ? units[opt.quantityKey] : undefined);
+        return {
+          value: opt.value,
+          label: unit ? `${label} (${translateUnit(unit)})` : label,
+        };
+      });
+  }, [translate, translateUnit, units, qualityType, nodeProperty]);
 
   const linkPropertyOptions = useMemo(() => {
     const opts: PropertyOption<LinkProperty | QualityProperty>[] = [
@@ -123,9 +134,11 @@ export const CustomGraphDialog = ({ onClose }: { onClose: () => void }) => {
     : 0;
 
   const nodeUnitLabel = useMemo(() => {
-    const unit = units[nodeQuantityKey];
+    const unit =
+      GraphDefaultOptions.NODE_PROPERTIES.find((p) => p.value === nodeProperty)
+        ?.unit ?? units[nodeQuantityKey];
     return unit ? translateUnit(unit) : "";
-  }, [translateUnit, units, nodeQuantityKey]);
+  }, [translateUnit, units, nodeQuantityKey, nodeProperty]);
 
   const linkUnitLabel = useMemo(() => {
     if (!linkQuantityKey) return "";
@@ -253,11 +266,11 @@ export const CustomGraphDialog = ({ onClose }: { onClose: () => void }) => {
       height="xl"
       isOpen={true}
       onClose={onClose}
+      dismissOnInteractOutside={false}
+      dismissOnEscape={false}
       footer={
-        <footer className="flex items-center justify-end gap-3 px-4 py-3 border-t">
-          <Button variant="default" type="button" onClick={onClose}>
-            {translate("dialog.close")}
-          </Button>
+        <footer className="border-t">
+          <SimulationTimeline variant="graph" />
         </footer>
       }
     >
@@ -288,7 +301,7 @@ export const CustomGraphDialog = ({ onClose }: { onClose: () => void }) => {
             </DDContent>
           </DD.Root>
           {hasNodes && (
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2 min-w-0 max-w-full">
               <span className="text-size-base font-medium text-subtle">
                 {translate("customGraph.nodeProperty")}
               </span>
@@ -303,10 +316,17 @@ export const CustomGraphDialog = ({ onClose }: { onClose: () => void }) => {
                   paddingY: 1,
                 }}
               />
+              {isGraphVisible && nodeSeriesData.length > 0 && (
+                <CurrentStepValues
+                  seriesData={nodeSeriesData}
+                  decimals={nodeDecimals}
+                  unitLabel={nodeUnitLabel}
+                />
+              )}
             </div>
           )}
           {hasLinks && (
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2 min-w-0 max-w-full">
               <span className="text-size-base font-medium text-subtle">
                 {translate("customGraph.linkProperty")}
               </span>
@@ -321,6 +341,14 @@ export const CustomGraphDialog = ({ onClose }: { onClose: () => void }) => {
                   paddingY: 1,
                 }}
               />
+              {isGraphVisible && linkSeriesData.length > 0 && (
+                <CurrentStepValues
+                  seriesData={linkSeriesData}
+                  decimals={linkDecimals}
+                  unitLabel={linkUnitLabel}
+                  valueFormatter={linkValueFormatter}
+                />
+              )}
             </div>
           )}
         </div>

@@ -66,6 +66,7 @@ export class FlowAnimation {
   private moving = false;
   private cameraDragging = false;
   private destroyed = false;
+  private suspended = false;
   private elapsed = 0;
   private previousFrame: number | null = null;
   private width = 0;
@@ -138,6 +139,13 @@ export class FlowAnimation {
     this.projectionDirty = true;
   }
 
+  setSuspended(suspended: boolean) {
+    if (this.destroyed || this.suspended === suspended) return;
+    this.suspended = suspended;
+    this.stop();
+    if (!suspended) this.scheduleRefresh(0);
+  }
+
   setCameraDragging(dragging: boolean) {
     if (this.destroyed || this.cameraDragging === dragging) return;
     this.cameraDragging = dragging;
@@ -178,6 +186,7 @@ export class FlowAnimation {
   private canAnimate() {
     return (
       !this.destroyed &&
+      !this.suspended &&
       !!this.context &&
       !!this.options?.enabled &&
       !!this.options.results &&

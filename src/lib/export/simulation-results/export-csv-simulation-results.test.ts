@@ -46,6 +46,51 @@ describe("exportTimeSeries", () => {
     expect(header).toBe("id,type,00:00,01:30");
   });
 
+  it.each([
+    ["m", 10, 14.22295],
+    ["ft", 10, 4.33515],
+    ["kPa", 100, 14.5038],
+    ["bar", 1, 14.5038],
+    ["psi", 10, 10],
+  ] as const)(
+    "exports labeled PSI pressure from recorded %s units without changing source values",
+    async (pressureUnit, pressure, expectedPsi) => {
+      const IDS = { J1: 1 } as const;
+      const model = HydraulicModelBuilder.with()
+        .aJunction(IDS.J1, { label: "J1" })
+        .build();
+      const source = makeTimeSeries([pressure, 0, -pressure]);
+      const reader = makeResultsReader(
+        3,
+        3600,
+        {
+          [`${IDS.J1}:pressure`]: source,
+          [`${IDS.J1}:head`]: makeTimeSeries([100, 101, 102]),
+        },
+        pressureUnit,
+      );
+      const { fileHandle, getText } = makeFileHandle();
+
+      await exportCsvSimulationResults("net", fileHandle, model, reader, {
+        nodeProperties: ["pressure", "head"],
+        linkProperties: [],
+        nodePressureUnit: "psi",
+      });
+
+      const [header, row] = getText("net-export-pressure.csv").split("\n");
+      expect(header).toBe("id,type,00:00 (psi),01:00 (psi),02:00 (psi)");
+      const values = row.split(",").slice(2).map(Number);
+      expect(values[0]).toBeCloseTo(expectedPsi, 3);
+      expect(values[1]).toBe(0);
+      expect(values[2]).toBeCloseTo(-expectedPsi, 3);
+      expect(getText("net-export-head.csv").split("\n")[0]).toBe(
+        "id,type,00:00,01:00,02:00",
+      );
+      expect(Array.from(source.values)).toEqual([pressure, 0, -pressure]);
+      expect(reader.iterateTimeSeries).toHaveBeenCalledOnce();
+    },
+  );
+
   it("writes node metrics only for nodes and link metrics only for links", async () => {
     const IDS = { J1: 1, P1: 2 } as const;
     const model = HydraulicModelBuilder.with()
@@ -297,10 +342,12 @@ const makeResultsReader = (
   timestepCount: number,
   reportingTimeStep: number,
   data: Record<string, TimeSeries | null>,
+  pressureUnits: EPSResultsReader["pressureUnits"] = "m",
 ): EPSResultsReader =>
   ({
     timestepCount,
     reportingTimeStep,
+    pressureUnits,
     iterateTimeSeries: vi.fn(
       async (
         assets: Map<number, { id: number; type: string }>,

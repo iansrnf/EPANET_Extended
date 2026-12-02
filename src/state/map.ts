@@ -1,5 +1,6 @@
 import { atom } from "jotai";
 import { flowAnimationColorsAtom } from "src/state/flow-animation";
+import { dialogAtom } from "src/state/dialog";
 import {
   hoveredLoggerIdAtom,
   loggersAtom,
@@ -84,6 +85,14 @@ export const mapEditionsTrackerAtom = atom<MapEditionsTracker>(
 export const mapLoadingAtom = atom<boolean>(false);
 
 export const flowAnimationEnabledAtom = atom<boolean | null>(null);
+
+export const flowAnimationSuspendedAtom = atom(
+  (get) => get(dialogAtom)?.type === "customGraph",
+);
+
+export const effectiveFlowAnimationEnabledAtom = atom((get) =>
+  get(flowAnimationSuspendedAtom) ? false : get(flowAnimationEnabledAtom),
+);
 
 export const mapBackendFallbackAtom = atom<boolean>(false);
 
@@ -272,7 +281,7 @@ export const mapStateDerivedAtom = atom<MapState>((get) => {
     simulation,
     simulationStep,
     resultsReader,
-    flowAnimationEnabled: get(flowAnimationEnabledAtom),
+    flowAnimationEnabled: get(effectiveFlowAnimationEnabledAtom),
     flowAnimationColors: get(flowAnimationColorsAtom),
     selectedAssetIds,
     movedAssetIds,

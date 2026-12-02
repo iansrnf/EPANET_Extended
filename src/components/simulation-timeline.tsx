@@ -72,8 +72,12 @@ import {
 
 export const SimulationTimeline = ({
   onHeightChange,
+  variant = "map",
+  disabled = false,
 }: {
   onHeightChange?: (height: number) => void;
+  variant?: "map" | "graph";
+  disabled?: boolean;
 }) => {
   const translate = useTranslate();
   const { locale } = useLocale();
@@ -112,8 +116,21 @@ export const SimulationTimeline = ({
   const fromDate = new Date(fromTimestamp);
   const reader =
     "epsResultsReader" in simulation ? simulation.epsResultsReader : undefined;
+  const isGraph = variant === "graph";
   const hasResults =
-    !!reader && reader.timestepCount > 1 && simulationStep !== null;
+    !!reader &&
+    reader.timestepCount > 1 &&
+    simulationStep !== null &&
+    (!isGraph ||
+      (Number.isSafeInteger(reader.timestepCount) &&
+        Number.isFinite(reader.reportingTimeStep) &&
+        reader.reportingTimeStep > 0 &&
+        Number.isInteger(simulationStep) &&
+        simulationStep >= 0 &&
+        simulationStep < reader.timestepCount &&
+        (simulation.status === "success" ||
+          simulation.status === "warning" ||
+          simulation.status === "stopped")));
   const runStartTimestamp =
     reader && "startTimestamp" in simulation
       ? (simulation.startTimestamp ??
@@ -142,8 +159,8 @@ export const SimulationTimeline = ({
     ),
   );
   const running = simulation.status === "running";
-  const canSeek = !running;
-  const canPlay = hasResults && !running;
+  const canSeek = !disabled && !running && (!isGraph || hasResults);
+  const canPlay = hasResults && !disabled && !running;
   const transitionDuration =
     canPlay && dragProgress === null ? stepTransitionDuration : 0;
   const lastIndex = timestepCount - 1;
@@ -227,8 +244,13 @@ export const SimulationTimeline = ({
     <section
       ref={setTrackElement}
       aria-label={translate("simulationTimeline.title")}
-      data-has-scenarios={hasScenarios || undefined}
-      className="simulation-timeline map-overlay-theme pointer-events-none absolute inset-x-0 bottom-6 z-20 px-2 py-2 text-default"
+      data-has-scenarios={!isGraph && hasScenarios ? true : undefined}
+      className={clsx(
+        "pointer-events-none z-20 px-2 py-2 text-default",
+        isGraph
+          ? "drawing-toolbar-controls relative w-full"
+          : "simulation-timeline map-overlay-theme absolute inset-x-0 bottom-6",
+      )}
       onKeyDown={(event) => event.stopPropagation()}
       onKeyPress={(event) => event.stopPropagation()}
       onKeyUp={(event) => event.stopPropagation()}
@@ -237,52 +259,60 @@ export const SimulationTimeline = ({
       <div
         className="grid items-center gap-x-2 gap-y-1"
         style={{
-          gridTemplateColumns: `var(--simulation-timeline-columns, ${
-            trackWidth >= 768
-              ? "minmax(0, 1fr) auto minmax(0, 1fr)"
+          gridTemplateColumns: isGraph
+            ? trackWidth >= 512
+              ? "auto minmax(0, 1fr) auto"
               : "minmax(0, 1fr)"
-          })`,
+            : `var(--simulation-timeline-columns, ${
+                trackWidth >= 768
+                  ? "minmax(0, 1fr) auto minmax(0, 1fr)"
+                  : "minmax(0, 1fr)"
+              })`,
         }}
       >
         <div className="simulation-timeline-actions map-overlay-surface flex min-w-0 flex-wrap items-center justify-self-start gap-1 rounded-lg px-1 py-0.5">
-          <SimulationIconButton
-            label={translate("simulate")}
-            primary
-            disabled={running}
-            aria-busy={running}
-            onClick={() => {
-              userTracking.capture({
-                name: "simulation.executed",
-                source: "toolbar",
-                qualityType: settings.qualitySimulationType,
-              });
-              void runSimulation();
-            }}
-          >
-            {running ? (
-              <RefreshIcon
-                size="lg"
-                aria-hidden="true"
-                className="animate-spin motion-reduce:animate-none"
+          {!isGraph && (
+            <>
+              <SimulationIconButton
+                label={translate("simulate")}
+                primary
+                disabled={running}
+                aria-busy={running}
+                onClick={() => {
+                  userTracking.capture({
+                    name: "simulation.executed",
+                    source: "toolbar",
+                    qualityType: settings.qualitySimulationType,
+                  });
+                  void runSimulation();
+                }}
+              >
+                {running ? (
+                  <RefreshIcon
+                    size="lg"
+                    aria-hidden="true"
+                    className="animate-spin motion-reduce:animate-none"
+                  />
+                ) : (
+                  <RunSimulationIcon size="lg" aria-hidden="true" />
+                )}
+              </SimulationIconButton>
+              <SimulationStatusBadge />
+              <SimulationSettingsMenu
+                running={running}
+                hasScenarios={hasScenarios}
+                onShowSettings={() => showSettings({ source: "toolbar" })}
               />
-            ) : (
-              <RunSimulationIcon size="lg" aria-hidden="true" />
-            )}
-          </SimulationIconButton>
-          <SimulationStatusBadge />
-          <SimulationSettingsMenu
-            running={running}
-            hasScenarios={hasScenarios}
-            onShowSettings={() => showSettings({ source: "toolbar" })}
-          />
-          <SimulationIconButton
-            label={translate("viewReport")}
-            disabled={running || !("report" in simulation)}
-            onClick={() => showReport({ source: "toolbar" })}
-          >
-            <FileTextIcon size="lg" aria-hidden="true" />
-          </SimulationIconButton>
-          <span aria-hidden="true" className="mx-1 h-4 border-l" />
+              <SimulationIconButton
+                label={translate("viewReport")}
+                disabled={running || !("report" in simulation)}
+                onClick={() => showReport({ source: "toolbar" })}
+              >
+                <FileTextIcon size="lg" aria-hidden="true" />
+              </SimulationIconButton>
+              <span aria-hidden="true" className="mx-1 h-4 border-l" />
+            </>
+          )}
           <SimulationIconButton
             label={translate(isPlaying ? "pausePlayback" : "playSimulation")}
             active={isPlaying}
@@ -311,7 +341,7 @@ export const SimulationTimeline = ({
           <output className="w-5 text-size-small tabular-nums text-subtle">
             {speedLabel}
           </output>
-          {hasScenarios && <ScenarioSwitcher compact />}
+          {!isGraph && hasScenarios && <ScenarioSwitcher compact />}
         </div>
         <div className="map-overlay-surface mx-auto flex min-w-0 max-w-full items-center justify-center gap-1 rounded-lg px-1 py-0.5">
           <SimulationIconButton
@@ -324,26 +354,37 @@ export const SimulationTimeline = ({
           >
             <ChevronLeftIcon aria-hidden="true" />
           </SimulationIconButton>
-          <SimulationCalendar
-            startDate={startDate}
-            fromDate={fromDate}
-            onStartDateChange={changeStartDateTime}
-            currentTimestepIndex={currentIndex}
-            timestepCount={timestepCount}
-            intervalSeconds={intervalSeconds}
-            durationSeconds={previewDuration}
-            hasResults={hasResults}
-            timingPreset={inferSimulationTimingPreset(settings.timing).preset}
-            onTimingPresetChange={changeTimingPreset}
-            timingReadonly={timingReadonly}
-            disabled={running}
-            onOpen={() => stopPlayback("calendar")}
-            onSelectTimestep={(index) => {
-              stopPlayback("calendar");
-              if (hasResults) changeTimestep(index, "calendar");
-              else changePreviewStep(index, timestepCount);
-            }}
-          />
+          {isGraph ? (
+            <time
+              dateTime={currentDate.toISOString()}
+              title={dateLabel}
+              aria-label={`${dateLabel}, ${clockTime}`}
+              className="min-w-0 px-2 text-size-small font-semibold tabular-nums text-default"
+            >
+              {clockTime}
+            </time>
+          ) : (
+            <SimulationCalendar
+              startDate={startDate}
+              fromDate={fromDate}
+              onStartDateChange={changeStartDateTime}
+              currentTimestepIndex={currentIndex}
+              timestepCount={timestepCount}
+              intervalSeconds={intervalSeconds}
+              durationSeconds={previewDuration}
+              hasResults={hasResults}
+              timingPreset={inferSimulationTimingPreset(settings.timing).preset}
+              onTimingPresetChange={changeTimingPreset}
+              timingReadonly={timingReadonly}
+              disabled={running}
+              onOpen={() => stopPlayback("calendar")}
+              onSelectTimestep={(index) => {
+                stopPlayback("calendar");
+                if (hasResults) changeTimestep(index, "calendar");
+                else changePreviewStep(index, timestepCount);
+              }}
+            />
+          )}
           <SimulationIconButton
             label={translate("nextTimestep")}
             disabled={!canSeek || currentIndex === lastIndex}
@@ -355,7 +396,7 @@ export const SimulationTimeline = ({
             <ChevronRightIcon aria-hidden="true" />
           </SimulationIconButton>
         </div>
-        {trackWidth >= 768 && (
+        {(isGraph || trackWidth >= 768) && (
           <output className="map-overlay-surface justify-self-end rounded-md px-2 py-1 text-right text-size-small tabular-nums text-subtle">
             {formatTimelineTime(elapsedSeconds)} / {endTime}
           </output>

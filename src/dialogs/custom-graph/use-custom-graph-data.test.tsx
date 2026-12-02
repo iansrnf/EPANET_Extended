@@ -8,6 +8,7 @@ import { TimeSeries } from "src/simulation/epanet/eps-results-reader";
 import { SimulationState } from "src/state";
 import { useCustomGraphData } from "./use-custom-graph-data";
 import { USelection } from "src/selection";
+import { projectSettingsAtom } from "src/state/project-settings";
 
 const IDS = { J1: 1, J2: 2, P1: 3, P2: 4 } as const;
 
@@ -120,6 +121,74 @@ describe("useCustomGraphData", () => {
     expect(onProgress).toHaveBeenCalledWith(100);
   });
 
+  it.each([
+    { pressureUnits: "m", expectedPsi: 14.22295 },
+    { pressureUnits: "ft", expectedPsi: 4.33515 },
+    { pressureUnits: "kPa", expectedPsi: 1.450377 },
+    { pressureUnits: "bar", expectedPsi: 145.037738 },
+    { pressureUnits: "psi", expectedPsi: 10 },
+  ] satisfies {
+    pressureUnits: EPSResultsReader["pressureUnits"];
+    expectedPsi: number;
+  }[])(
+    "converts $pressureUnits pressure to PSI without changing source data",
+    async ({ pressureUnits, expectedPsi }) => {
+      const source = makeTimeSeries([10, 0, -10]);
+      const reader = makeResultsReader(
+        3,
+        3600,
+        { [`${IDS.J1}:pressure`]: source },
+        pressureUnits,
+      );
+      const store = setInitialState({
+        hydraulicModel: HydraulicModelBuilder.with().aJunction(IDS.J1).build(),
+        simulation: makeSimulation(reader),
+        selection: USelection.fromAssetIds([IDS.J1]),
+      });
+      const projectSettings = store.get(projectSettingsAtom);
+      store.set(projectSettingsAtom, {
+        ...projectSettings,
+        units: {
+          ...projectSettings.units,
+          pressure: pressureUnits === "m" ? "kPa" : "mwc",
+        },
+      });
+      const { result } = renderDataHook(store);
+      await waitFor(() => expect(result.current.isLoading).toBe(false));
+      expect(result.current.nodeProperty).toBe("pressure");
+      expect(
+        Array.from(result.current.nodeSeriesData[0].timeSeries.values),
+      ).toEqual([10, 0, -10]);
+
+      act(() => result.current.setNodeProperty("pressurePsi"));
+
+      await waitFor(() => {
+        expect(result.current.isLoading).toBe(false);
+        const converted = result.current.nodeSeriesData[0].timeSeries;
+        expect(converted.values[0]).toBeCloseTo(expectedPsi, 3);
+        expect(converted.values[1]).toBe(0);
+        expect(converted.values[2]).toBeCloseTo(-expectedPsi, 3);
+      });
+      const converted = result.current.nodeSeriesData[0].timeSeries;
+      expect(converted).not.toBe(source);
+      expect(converted.values).not.toBe(source.values);
+      expect(converted.values.buffer).not.toBe(source.values.buffer);
+      expect(converted.intervalsCount).toBe(source.intervalsCount);
+      expect(converted.intervalSeconds).toBe(source.intervalSeconds);
+      expect(Array.from(source.values)).toEqual([10, 0, -10]);
+
+      act(() => result.current.setNodeProperty("pressure"));
+
+      await waitFor(() => {
+        expect(result.current.isLoading).toBe(false);
+        expect(
+          Array.from(result.current.nodeSeriesData[0].timeSeries.values),
+        ).toEqual([10, 0, -10]);
+      });
+      expect(Array.from(source.values)).toEqual([10, 0, -10]);
+    },
+  );
+
   it("applies absolute value transform for flowAbsolute property", async () => {
     const reader = makeResultsReader(3, 3600, {
       [`${IDS.P1}:flow`]: makeTimeSeries([-5, 6, -7]),
@@ -203,10 +272,12 @@ const makeResultsReader = (
   timestepCount: number,
   reportingTimeStep: number,
   data: Record<string, TimeSeries | null>,
+  pressureUnits: EPSResultsReader["pressureUnits"] = "m",
 ): EPSResultsReader =>
   ({
     timestepCount,
     reportingTimeStep,
+    pressureUnits,
     qualityType: "none" as const,
     iterateTimeSeries: vi.fn(
       async (

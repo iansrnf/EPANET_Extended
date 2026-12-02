@@ -102,6 +102,8 @@ interface BaseDialogProps {
   footer?: React.ReactNode;
   badge?: React.ReactNode;
   preventClose?: boolean;
+  dismissOnInteractOutside?: boolean;
+  dismissOnEscape?: boolean;
   contentStyle?: CSSProperties;
   overlayClassName?: string;
 }
@@ -117,6 +119,8 @@ export const BaseDialog = ({
   footer,
   badge,
   preventClose = false,
+  dismissOnInteractOutside = true,
+  dismissOnEscape = true,
   contentStyle,
   overlayClassName,
 }: BaseDialogProps) => {
@@ -137,7 +141,12 @@ export const BaseDialog = ({
             style={contentStyle}
             onOpenAutoFocus={(e) => e.preventDefault()}
             onEscapeKeyDown={
-              preventClose ? (e) => e.preventDefault() : undefined
+              preventClose || !dismissOnEscape
+                ? (e) => e.preventDefault()
+                : undefined
+            }
+            onInteractOutside={
+              dismissOnInteractOutside ? undefined : (e) => e.preventDefault()
             }
             onPointerDownOutside={(e) => {
               const target = e.detail.originalEvent

@@ -170,6 +170,10 @@ export function useCustomGraphExport({
           return ["waterQuality"];
         }
 
+        if (nodeProperty === "pressurePsi") {
+          return ["pressure"];
+        }
+
         return [nodeProperty];
       })() as ExportSimulationResultsProperties[];
 
@@ -187,6 +191,9 @@ export function useCustomGraphExport({
           },
           nodeProperties: mappedNodeProperty,
           linkProperties: mappedLinkProperty,
+          ...(nodeProperty === "pressurePsi"
+            ? { nodePressureUnit: "psi" as const }
+            : {}),
           selectedAssets,
         });
       } catch (err) {

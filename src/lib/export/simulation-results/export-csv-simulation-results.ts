@@ -9,6 +9,7 @@ import { EPSResultsReader } from "src/simulation";
 import { FileSystemHelpers } from "src/infra/storage";
 import { TimeSeries } from "src/simulation/epanet/eps-results-reader";
 import { NUM_DECIMAL_PLACES } from "../constants";
+import { pressureToPsiFactor } from "src/map/symbology/pressure-properties";
 
 export const exportCsvSimulationResults = async (
   networkName: string,
@@ -20,6 +21,9 @@ export const exportCsvSimulationResults = async (
   const { nodeProperties, linkProperties, onProgress, signal } = options;
   const selectedAssets = options.selectedAssets ?? new Set<number>();
   const properties = combineMetrics(nodeProperties, linkProperties);
+  const nodePressureFactor = options.nodePressureUnit
+    ? pressureToPsiFactor(resultsReader.pressureUnits)
+    : 1;
   const encoder = new TextEncoder();
   const headerBuf = new Uint8Array(lineSize(resultsReader.timestepCount));
   const maxRowSize = lineSize(resultsReader.timestepCount);
@@ -80,6 +84,7 @@ export const exportCsvSimulationResults = async (
                 resultsReader.timestepCount,
                 resultsReader.reportingTimeStep,
                 encoder,
+                property === "pressure" ? options.nodePressureUnit : undefined,
               );
               currentEntry.push(headerBuf.subarray(0, headerOffset), false);
 
@@ -104,6 +109,7 @@ export const exportCsvSimulationResults = async (
               results,
               encoder,
               property as ExportSimulationResultsProperties,
+              property === "pressure" ? nodePressureFactor : 1,
             );
             batchOffset += written;
           },
@@ -128,6 +134,7 @@ export const exportCsvSimulationResults = async (
                   resultsReader.timestepCount,
                   resultsReader.reportingTimeStep,
                   encoder,
+                  metric === "pressure" ? options.nodePressureUnit : undefined,
                 );
                 entry.push(headerBuf.subarray(0, headerOffset), true);
               }
@@ -218,13 +225,14 @@ const encodeHeader = (
   timestepCount: number,
   reportingTimeStep: number,
   encoder: TextEncoder,
+  unitLabel?: string,
 ) => {
   buffer.fill(0);
   let { written: offset } = encoder.encodeInto(`id,type,`, buffer);
 
   for (let i = 0; i < timestepCount; i++) {
     const { written } = encoder.encodeInto(
-      `${formatTimestepTime(i, reportingTimeStep)},`,
+      `${formatTimestepTime(i, reportingTimeStep)}${unitLabel ? ` (${unitLabel})` : ""},`,
       buffer.subarray(offset),
     );
     offset += written;
@@ -244,6 +252,7 @@ const encodeValues = (
   results: TimeSeries,
   encoder: TextEncoder,
   metric: ExportSimulationResultsProperties,
+  valueFactor: number,
 ): number => {
   const UTF8_COMMA = 44;
   const UTF8_NEW_LINE = 10;
@@ -262,7 +271,7 @@ const encodeValues = (
     }
   } else {
     for (let i = 0; i < values.length; i++) {
-      offset = encodeFloat(buffer, offset, values[i]);
+      offset = encodeFloat(buffer, offset, values[i] * valueFactor);
       buffer[offset++] = UTF8_COMMA;
     }
   }

@@ -87,6 +87,28 @@ describe("useCustomGraphExport", () => {
       );
     });
 
+    it.each(["csv", "xlsx"] as const)(
+      "exports pressurePsi as converted pressure for %s",
+      async (format) => {
+        const mockExport = vi.fn().mockResolvedValue(undefined);
+        vi.mocked(useExportSimulationResults).mockReturnValue(mockExport);
+        const opts = defaultOptions();
+        opts.nodeProperty = "pressurePsi";
+        const { result } = renderHook(() => useCustomGraphExport(opts));
+
+        await act(() => result.current.exportTabular(format));
+
+        expect(mockExport).toHaveBeenCalledWith(
+          expect.objectContaining({
+            format,
+            nodeProperties: ["pressure"],
+            nodePressureUnit: "psi",
+            linkProperties: ["flow"],
+          }),
+        );
+      },
+    );
+
     it("maps flowAbsolute to flow", async () => {
       const mockExport = vi.fn().mockResolvedValue(undefined);
       vi.mocked(useExportSimulationResults).mockReturnValue(mockExport);

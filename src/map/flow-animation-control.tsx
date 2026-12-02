@@ -5,14 +5,14 @@ import { useToggleFlowAnimation } from "src/commands/toggle-flow-animation";
 import { useTranslate } from "src/hooks/use-translate";
 import { PauseIcon, PlayIcon, WaterFlowIcon } from "src/icons";
 import { simulationResultsDerivedAtom } from "src/state/derived-branch-state";
-import { flowAnimationEnabledAtom } from "src/state/map";
+import { effectiveFlowAnimationEnabledAtom } from "src/state/map";
 import { FlowAnimationColorsEditor } from "./flow-animation-colors-editor";
 import { MapControlMenu } from "./map-control-menu";
 
 export const FlowAnimationControl = () => {
   const translate = useTranslate();
   const descriptionId = useId();
-  const enabled = useAtomValue(flowAnimationEnabledAtom);
+  const enabled = useAtomValue(effectiveFlowAnimationEnabledAtom);
   const results = useAtomValue(simulationResultsDerivedAtom);
   const toggle = useToggleFlowAnimation();
   const reducedMotion = useMediaQuery({

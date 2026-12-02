@@ -3,15 +3,18 @@ import {
   useEffect,
   useRef,
   useMemo,
+  useCallback,
   memo,
   forwardRef,
   useImperativeHandle,
 } from "react";
-import ReactECharts from "echarts-for-react";
+import ReactECharts, { type EChartsInstance } from "echarts-for-react";
 import type { EChartsOption } from "echarts";
+import { useAtomValue } from "jotai";
 import { useTranslate } from "src/hooks/use-translate";
 import { localizeDecimal } from "@epanet-js/i18n";
 import { colors } from "src/lib/constants";
+import { simulationStepAtom } from "src/state/simulation";
 import { SingleGraphChartProps, GraphDefaultOptions } from ".";
 import {
   buildTimeLabels,
@@ -40,6 +43,7 @@ export const SingleChart = memo(
     ref,
   ) {
     const translate = useTranslate();
+    const currentStep = useAtomValue(simulationStepAtom);
     const chartRef = useRef<ReactECharts>(null);
     useImperativeHandle(ref, () => chartRef.current!, []);
     const containerRef = useRef<HTMLDivElement>(null);
@@ -49,6 +53,7 @@ export const SingleChart = memo(
     const firstSeries = seriesData[0]?.timeSeries;
     const intervalsCount = firstSeries?.intervalsCount ?? 0;
     const intervalSeconds = firstSeries?.intervalSeconds ?? 0;
+    const markerSeriesId = seriesData[0]?.assetId;
 
     const allValues = useMemo(
       () => seriesData.flatMap((s) => Array.from(s.timeSeries.values)),
@@ -145,6 +150,7 @@ export const SingleChart = memo(
               i % GraphDefaultOptions.SERIES_COLORS.length
             ];
           return {
+            id: `asset-${s.assetId}`,
             type: "line" as const,
             name: s.label,
             data: Array.from(s.timeSeries.values),
@@ -153,6 +159,21 @@ export const SingleChart = memo(
             symbol: "none",
             smooth: false,
             step: valueFormatter ? ("end" as const) : undefined,
+            ...(i === 0
+              ? {
+                  markLine: {
+                    silent: true,
+                    symbol: "none",
+                    label: { show: false },
+                    lineStyle: {
+                      type: "solid" as const,
+                      color: colors.purple300,
+                      width: 1.5,
+                    },
+                    data: [],
+                  },
+                }
+              : {}),
           };
         }),
         tooltip: {
@@ -207,6 +228,33 @@ export const SingleChart = memo(
       valueFormatter,
     ]);
 
+    const applyCurrentStep = useCallback(
+      (chart: EChartsInstance) => {
+        if (markerSeriesId === undefined || intervalsCount === 0) return;
+        const markerVisible =
+          currentStep !== null &&
+          Number.isInteger(currentStep) &&
+          currentStep >= 0 &&
+          currentStep < intervalsCount;
+        chart.setOption({
+          series: [
+            {
+              id: `asset-${markerSeriesId}`,
+              markLine: {
+                data: markerVisible ? [{ xAxis: currentStep }] : [],
+              },
+            },
+          ],
+        });
+      },
+      [currentStep, intervalsCount, markerSeriesId],
+    );
+
+    useEffect(() => {
+      const chart = chartRef.current?.getEchartsInstance();
+      if (chart) applyCurrentStep(chart);
+    }, [applyCurrentStep, option]);
+
     useEffect(function resizeChart() {
       const container = containerRef.current;
       if (!container) return;
@@ -252,6 +300,8 @@ export const SingleChart = memo(
             ref={chartRef}
             key={`${intervalSeconds}-${intervalsCount}`}
             option={option}
+            replaceMerge="series"
+            onChartReady={applyCurrentStep}
             style={{ height: "100%", width: "100%" }}
             opts={{ renderer: "svg" }}
           />

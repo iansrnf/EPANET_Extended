@@ -28,6 +28,7 @@ import { getSortedDataForProperty } from "src/map/symbology/symbology-data-sourc
 import {
   stagingModelDerivedAtom,
   simulationResultsDerivedAtom,
+  simulationDerivedAtom,
 } from "src/state/derived-branch-state";
 
 import { Selector } from "@epanet-js/ui-kit";
@@ -552,6 +553,11 @@ const DebugHistogram = ({ colorRule }: { colorRule: RangeColorRule }) => {
   const isEnabled = useFeatureFlag("FLAG_DEBUG_HISTOGRAM");
   const hydraulicModel = useAtomValue(stagingModelDerivedAtom);
   const simulationResults = useAtomValue(simulationResultsDerivedAtom);
+  const simulation = useAtomValue(simulationDerivedAtom);
+  const qualityType =
+    "epsResultsReader" in simulation
+      ? simulation.epsResultsReader?.qualityType
+      : undefined;
   const { units } = useAtomValue(projectSettingsAtom);
 
   const sortedData = useMemo(
@@ -563,6 +569,7 @@ const DebugHistogram = ({ colorRule }: { colorRule: RangeColorRule }) => {
         {
           absValues: Boolean(colorRule.absValues),
           pressureUnit: units.pressure,
+          qualityType,
         },
       ),
     [
@@ -571,6 +578,7 @@ const DebugHistogram = ({ colorRule }: { colorRule: RangeColorRule }) => {
       hydraulicModel,
       simulationResults,
       units.pressure,
+      qualityType,
     ],
   );
 

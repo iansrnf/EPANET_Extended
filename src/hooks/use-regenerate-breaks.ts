@@ -28,6 +28,10 @@ export const useRegenerateBreaks = (geometryType: "node" | "link") => {
   const hydraulicModel = useAtomValue(stagingModelDerivedAtom);
   const simulationResults = useAtomValue(simulationResultsDerivedAtom);
   const simulation = useAtomValue(simulationDerivedAtom);
+  const qualityType =
+    "epsResultsReader" in simulation
+      ? simulation.epsResultsReader?.qualityType
+      : undefined;
   const { units } = useAtomValue(projectSettingsAtom);
   const { nodeSymbology, linkSymbology } = useSymbologyState();
 
@@ -68,6 +72,7 @@ export const useRegenerateBreaks = (geometryType: "node" | "link") => {
             {
               absValues: Boolean(currentRule.absValues),
               pressureUnit: units.pressure,
+              qualityType,
             },
           );
           return data ? applyMode(currentRule, currentRule.mode, data) : null;
@@ -83,6 +88,7 @@ export const useRegenerateBreaks = (geometryType: "node" | "link") => {
         {
           absValues: Boolean(currentRule.absValues),
           pressureUnit: units.pressure,
+          qualityType,
         },
       );
       return applyMode(currentRule, currentRule.mode, data);
@@ -93,6 +99,7 @@ export const useRegenerateBreaks = (geometryType: "node" | "link") => {
       simulationResults,
       hydraulicModel,
       units.pressure,
+      qualityType,
     ],
   );
 
@@ -114,6 +121,7 @@ export const useRegenerateBreaks = (geometryType: "node" | "link") => {
           {
             absValues: Boolean(currentRule.absValues),
             pressureUnit: units.pressure,
+            qualityType,
           },
         );
         if (!data) return null;
@@ -122,7 +130,7 @@ export const useRegenerateBreaks = (geometryType: "node" | "link") => {
         setIsWorking(false);
       }
     },
-    [userTracking, simulationResults, units.pressure],
+    [userTracking, simulationResults, units.pressure, qualityType],
   );
 
   const regenerateFromAllData = useCallback(
@@ -149,6 +157,7 @@ export const useRegenerateBreaks = (geometryType: "node" | "link") => {
           {
             absValues: Boolean(currentRule.absValues),
             pressureUnit: units.pressure,
+            qualityType,
           },
         );
         return data ? applyMode(currentRule, currentRule.mode, data) : null;
@@ -156,7 +165,7 @@ export const useRegenerateBreaks = (geometryType: "node" | "link") => {
         setIsWorking(false);
       }
     },
-    [simulation, simulationResults, userTracking, units.pressure],
+    [simulation, simulationResults, userTracking, units.pressure, qualityType],
   );
 
   return {

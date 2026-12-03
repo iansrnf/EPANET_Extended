@@ -4,6 +4,7 @@ import type { EPSResultsReader } from "src/simulation/epanet/eps-results-reader"
 import {
   getSortedDataForProperty,
   getSortedSimulationDataForBreaks,
+  simulationProperties,
 } from "./symbology-data-source";
 
 describe("getSortedDataForProperty", () => {
@@ -36,10 +37,123 @@ describe("getSortedDataForProperty", () => {
 
     expect(data).toEqual([100, 300]);
   });
+
+  it("does not scan model inputs for missing simulation results", () => {
+    const IDS = { R1: 1 } as const;
+    const hydraulicModel = HydraulicModelBuilder.with()
+      .aReservoir(IDS.R1, { head: 150 })
+      .build();
+    const readAssets = vi.spyOn(hydraulicModel.assets, "values");
+
+    for (const property of simulationProperties) {
+      expect(getSortedDataForProperty(property, hydraulicModel, null)).toEqual(
+        [],
+      );
+    }
+
+    expect(readAssets).not.toHaveBeenCalled();
+  });
 });
 
 describe("simulation data for breaks", () => {
   const IDS = { J1: 1, J2: 2 } as const;
+
+  it.each([
+    { property: "waterAge", qualityType: "age", incompatibleType: "trace" },
+    {
+      property: "waterTrace",
+      qualityType: "trace",
+      incompatibleType: "chemical",
+    },
+    {
+      property: "chemicalConcentration",
+      qualityType: "chemical",
+      incompatibleType: "age",
+    },
+  ] as const)(
+    "only reads current-step $property for compatible quality metadata",
+    async ({ property, qualityType, incompatibleType }) => {
+      const hydraulicModel = HydraulicModelBuilder.with().build();
+      const resultsReader = createMockResultsReader();
+      const readValues = vi.fn(() => Float32Array.of(30, 10));
+      resultsReader.getAllValues = readValues;
+
+      const incompatible = getSortedDataForProperty(
+        property,
+        hydraulicModel,
+        resultsReader,
+        { qualityType: incompatibleType },
+      );
+
+      expect(incompatible).toEqual([]);
+      expect(readValues).not.toHaveBeenCalled();
+      expect(
+        await getSortedSimulationDataForBreaks(
+          property,
+          { mode: "currentStep", resultsReader },
+          { qualityType },
+        ),
+      ).toEqual([10, 30]);
+      expect(
+        await getSortedSimulationDataForBreaks(property, {
+          mode: "currentStep",
+          resultsReader,
+        }),
+      ).toEqual([10, 30]);
+    },
+  );
+
+  it.each([
+    { mode: "initial", property: "waterAge", qualityType: "age" },
+    { mode: "initial", property: "waterTrace", qualityType: "trace" },
+    {
+      mode: "initial",
+      property: "chemicalConcentration",
+      qualityType: "chemical",
+    },
+    { mode: "allSteps", property: "waterAge", qualityType: "age" },
+    { mode: "allSteps", property: "waterTrace", qualityType: "trace" },
+    {
+      mode: "allSteps",
+      property: "chemicalConcentration",
+      qualityType: "chemical",
+    },
+  ] as const)(
+    "uses EPS metadata before loading $mode $property values",
+    async ({ mode, property, qualityType }) => {
+      const readStep = vi.fn((step: number) => {
+        const resultsReader = createMockResultsReader();
+        resultsReader.getAllValues = () => Float32Array.of(30 - step * 10);
+        return Promise.resolve(resultsReader);
+      });
+      const epsReader = {
+        qualityType: "none",
+        timestepCount: 3,
+        getResultsForTimestep: readStep,
+      } as unknown as EPSResultsReader;
+
+      expect(
+        await getSortedSimulationDataForBreaks(
+          property,
+          { mode, epsReader },
+          { qualityType },
+        ),
+      ).toEqual([]);
+      expect(readStep).not.toHaveBeenCalled();
+
+      const matchingReader = {
+        ...epsReader,
+        qualityType,
+      } as unknown as EPSResultsReader;
+      expect(
+        await getSortedSimulationDataForBreaks(
+          property,
+          { mode, epsReader: matchingReader },
+          { qualityType: "none" },
+        ),
+      ).toEqual(mode === "initial" ? [10, 30] : [10, 20, 30]);
+    },
+  );
 
   it("combines every timestep's values, sorted", async () => {
     const timesteps = [

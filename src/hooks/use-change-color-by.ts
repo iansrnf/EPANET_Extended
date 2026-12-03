@@ -28,6 +28,10 @@ export const useChangeColorBy = (geometryType: "node" | "link") => {
   const userTracking = useUserTracking();
   const simulation = useAtomValue(simulationDerivedAtom);
   const simulationResults = useAtomValue(simulationResultsDerivedAtom);
+  const qualityType =
+    "epsResultsReader" in simulation
+      ? simulation.epsResultsReader?.qualityType
+      : undefined;
   const hydraulicModel = useAtomValue(stagingModelDerivedAtom);
   const { units } = useAtomValue(projectSettingsAtom);
   const { switchNodeSymbologyTo, switchLinkSymbologyTo } = useSymbologyState();
@@ -49,7 +53,7 @@ export const useChangeColorBy = (geometryType: "node" | "link") => {
           const sorted = await getSortedSimulationDataForBreaks(
             property,
             { mode: "initial", epsReader },
-            { absValues, pressureUnit: units.pressure },
+            { absValues, pressureUnit: units.pressure, qualityType },
           );
           if (sorted) return sorted;
         }
@@ -59,10 +63,16 @@ export const useChangeColorBy = (geometryType: "node" | "link") => {
         property,
         hydraulicModel,
         simulationResults,
-        { absValues, pressureUnit: units.pressure },
+        { absValues, pressureUnit: units.pressure, qualityType },
       );
     },
-    [hydraulicModel, simulationResults, simulation, units.pressure],
+    [
+      hydraulicModel,
+      simulationResults,
+      simulation,
+      units.pressure,
+      qualityType,
+    ],
   );
 
   const changeColorBy = useCallback(
@@ -82,10 +92,6 @@ export const useChangeColorBy = (geometryType: "node" | "link") => {
         }
         return;
       }
-
-      const canApplySymbology =
-        !isSimulationProperty(property) || !!simulationResults;
-      if (!canApplySymbology) return;
 
       setIsWorking(true);
       try {
@@ -108,7 +114,6 @@ export const useChangeColorBy = (geometryType: "node" | "link") => {
     [
       userTracking,
       geometryType,
-      simulationResults,
       units,
       switchNodeSymbologyTo,
       switchLinkSymbologyTo,

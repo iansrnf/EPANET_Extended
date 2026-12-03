@@ -6,7 +6,6 @@ import { useTranslate } from "src/hooks/use-translate";
 import { useTranslateUnit } from "src/hooks/use-translate-unit";
 import { projectSettingsAtom } from "src/state/project-settings";
 import { showGridAtom } from "src/state/map-projection";
-import { simulationDerivedAtom } from "src/state/derived-branch-state";
 import { Selector, SelectorLikeButton } from "@epanet-js/ui-kit";
 import { useUserTracking } from "src/infra/user-tracking";
 import {
@@ -52,7 +51,6 @@ import { TextField } from "src/components/form/text-field";
 import { zoneFeaturesAtom } from "src/state/zone-features";
 import {
   isPsiPressureProperty,
-  pressurePropertyFor,
   symbologyUnitFor,
 } from "src/map/symbology/pressure-properties";
 
@@ -127,16 +125,6 @@ export const MapStylingEditor = () => {
   );
 };
 
-const simulationProperties = [
-  "flow",
-  "velocity",
-  "unitHeadloss",
-  "pressure",
-  "actualDemand",
-  "head",
-  "waterAge",
-];
-
 type LabelSelectOption = SupportedProperty | null | "label";
 
 const SymbologyEditor = ({
@@ -150,7 +138,6 @@ const SymbologyEditor = ({
   const popoverClassName = useMapStylingPopoverClassName();
   const readonly = useAtomValue(isPlayingAtom);
   const translateUnit = useTranslateUnit();
-  const simulation = useAtomValue(simulationDerivedAtom);
   const {
     linkSymbology,
     nodeSymbology,
@@ -160,20 +147,6 @@ const SymbologyEditor = ({
     updateLinkDefaultColor,
   } = useSymbologyState();
   const symbology = geometryType === "node" ? nodeSymbology : linkSymbology;
-  const hasCompletedSimulation =
-    "epsResultsReader" in simulation && !!simulation.epsResultsReader;
-  const isEpsSimulation =
-    "epsResultsReader" in simulation &&
-    (simulation.epsResultsReader?.timestepCount ?? 0) > 1;
-  const hasWaterAge =
-    hasCompletedSimulation &&
-    simulation.epsResultsReader?.qualityType === "age";
-  const hasWaterTrace =
-    hasCompletedSimulation &&
-    simulation.epsResultsReader?.qualityType === "trace";
-  const hasChemical =
-    hasCompletedSimulation &&
-    simulation.epsResultsReader?.qualityType === "chemical";
   const { units } = useAtomValue(projectSettingsAtom);
 
   const { changeColorBy } = useChangeColorBy(geometryType);
@@ -185,36 +158,14 @@ const SymbologyEditor = ({
       )
       .map((type) => {
         const unit = symbologyUnitFor(type, units);
-        const pressureProperty = pressurePropertyFor(type);
-        const isSimProp = simulationProperties.includes(
-          pressureProperty ?? type,
-        );
         const label = `${colorPropertyLabelFor(type, translate)} ${unit ? `(${translateUnit(unit)})` : ""}`;
         return {
           value: type,
           label,
-          disabled:
-            (!hasCompletedSimulation && isSimProp) ||
-            ((pressureProperty === "minPressure" ||
-              pressureProperty === "maxPressure") &&
-              !isEpsSimulation) ||
-            (type === "waterAge" && !hasWaterAge) ||
-            (type === "waterTrace" && !hasWaterTrace) ||
-            (type === "chemicalConcentration" && !hasChemical),
+          disabled: false,
         };
-      })
-      .sort((a, b) => Number(a.disabled) - Number(b.disabled));
-  }, [
-    properties,
-    units,
-    translate,
-    translateUnit,
-    hasCompletedSimulation,
-    isEpsSimulation,
-    hasWaterAge,
-    hasWaterTrace,
-    hasChemical,
-  ]);
+      });
+  }, [properties, units, translate, translateUnit]);
 
   const labelByOptions = useMemo(() => {
     const labelOption = {

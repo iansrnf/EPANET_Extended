@@ -33,13 +33,17 @@ export const isSimulationProperty = (
 type SimulationValueOptions = {
   absValues?: boolean;
   pressureUnit?: Unit;
+  qualityType?: EPSResultsReader["qualityType"];
 };
 
 const getSimulationValues = (
   resultsReader: ResultsReader,
   property: SimulationProperty,
-  { absValues = false, pressureUnit }: SimulationValueOptions = {},
+  { absValues = false, pressureUnit, qualityType }: SimulationValueOptions = {},
 ): Float32Array => {
+  if (!hasCompatibleQualityType(property, qualityType)) {
+    return new Float32Array();
+  }
   let values: Float32Array;
   if (isPsiPressureProperty(property)) {
     if (pressureUnit == null) {
@@ -88,19 +92,23 @@ export const getSortedSimulationDataForBreaks = async (
   options?: SimulationValueOptions,
 ): Promise<number[] | null> => {
   const resolvedOptions: SimulationValueOptions | undefined =
-    isPsiPressureProperty(property) &&
-    options?.pressureUnit == null &&
-    source.mode !== "currentStep"
-      ? {
+    source.mode === "currentStep"
+      ? options
+      : {
           ...options,
+          qualityType: source.epsReader.qualityType,
           pressureUnit:
-            source.epsReader.pressureUnits === "m"
-              ? "mwc"
-              : source.epsReader.pressureUnits === "ft"
-                ? "fwc"
-                : source.epsReader.pressureUnits,
-        }
-      : options;
+            isPsiPressureProperty(property) && options?.pressureUnit == null
+              ? source.epsReader.pressureUnits === "m"
+                ? "mwc"
+                : source.epsReader.pressureUnits === "ft"
+                  ? "fwc"
+                  : source.epsReader.pressureUnits
+              : options?.pressureUnit,
+        };
+  if (!hasCompatibleQualityType(property, resolvedOptions?.qualityType)) {
+    return [];
+  }
   switch (source.mode) {
     case "currentStep":
       return getSortedSimulationValues(
@@ -213,8 +221,10 @@ export const getSortedDataForProperty = (
   resultsReader: ResultsReader | null,
   options?: SimulationValueOptions,
 ): number[] => {
-  if (resultsReader && isSimulationProperty(property)) {
-    return getSortedSimulationValues(resultsReader, property, options);
+  if (isSimulationProperty(property)) {
+    return resultsReader
+      ? getSortedSimulationValues(resultsReader, property, options)
+      : [];
   }
   if (property === "roughness") {
     return sortedEffectiveRoughness(hydraulicModel);
@@ -234,4 +244,22 @@ const sortedEffectiveRoughness = (hydraulicModel: HydraulicModel): number[] => {
     if (value !== null) values.push(value);
   }
   return values.sort((a, b) => a - b);
+};
+
+const hasCompatibleQualityType = (
+  property: SimulationProperty,
+  qualityType?: EPSResultsReader["qualityType"],
+): boolean => {
+  if (qualityType === undefined) return true;
+
+  switch (property) {
+    case "waterAge":
+      return qualityType === "age";
+    case "waterTrace":
+      return qualityType === "trace";
+    case "chemicalConcentration":
+      return qualityType === "chemical";
+    default:
+      return true;
+  }
 };

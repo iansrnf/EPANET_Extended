@@ -209,6 +209,7 @@ export const DialogFooter = ({ children }: { children: ReactNode }) => {
 
 export function SimpleDialogActions({
   action,
+  note,
   onAction,
   onClose,
   fullWidthSubmit = false,
@@ -220,6 +221,7 @@ export function SimpleDialogActions({
   actionVariant = "primary",
 }: {
   action?: string;
+  note?: string;
   onAction?: () => void;
   autoFocusSubmit?: boolean;
   onClose?: () => void;
@@ -292,6 +294,9 @@ export function SimpleDialogActions({
           fullWidthSubmit && "absolute top-8 right-2.5 text-white",
         )}
       />
+      {note && (
+        <span className="text-size-sm text-subtle sm:mr-auto">{note}</span>
+      )}
     </footer>
   );
 }

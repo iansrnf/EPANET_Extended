@@ -1,35 +1,35 @@
+import { docsFor, type DocsCandidate } from "@epanet-js/scripting-docs";
 import {
   createScriptLanguageService,
-  docsOf,
   type ScriptCompletion,
   type ScriptCompletionDetails,
   type ScriptLanguageService,
-  type ScriptingDocsVariant,
 } from "./language-service";
 
-const services = new Map<ScriptingDocsVariant, ScriptLanguageService>();
+const services = new Map<DocsCandidate | null, ScriptLanguageService>();
 
-const getService = (variant: ScriptingDocsVariant): ScriptLanguageService => {
-  const existing = services.get(variant);
+const getService = (candidate: DocsCandidate | null): ScriptLanguageService => {
+  const existing = services.get(candidate);
   if (existing) return existing;
-  const service = createScriptLanguageService(docsOf[variant]);
-  services.set(variant, service);
+  const service = createScriptLanguageService(docsFor(candidate));
+  services.set(candidate, service);
   return service;
 };
 
 export const workerAPI = {
   completionsAt: (
-    variant: ScriptingDocsVariant,
+    candidate: DocsCandidate | null,
     source: string,
     position: number,
-  ): ScriptCompletion[] => getService(variant).completionsAt(source, position),
+  ): ScriptCompletion[] =>
+    getService(candidate).completionsAt(source, position),
   completionDetails: (
-    variant: ScriptingDocsVariant,
+    candidate: DocsCandidate | null,
     source: string,
     position: number,
     name: string,
   ): ScriptCompletionDetails | null =>
-    getService(variant).completionDetails(source, position, name),
+    getService(candidate).completionDetails(source, position, name),
 };
 
 export type ScriptLanguageWorkerAPI = typeof workerAPI;

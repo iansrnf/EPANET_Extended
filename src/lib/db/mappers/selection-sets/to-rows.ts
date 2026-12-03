@@ -5,7 +5,7 @@ import {
   type SelectionSetRow,
 } from "@epanet-js/ejsdb";
 import type { SelectionSet } from "src/lib/collections";
-import { USelection } from "src/selection";
+import { USelection } from "src/selection/core";
 
 export const selectionSetToRow = (
   selectionSet: SelectionSet,

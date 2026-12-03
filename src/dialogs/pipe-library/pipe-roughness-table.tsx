@@ -179,6 +179,7 @@ export const PipeRoughnessTable = ({
         size: 82,
         emptyValue: 0,
         validate: (value: number) => value > 0,
+        commitInvalidValues: true,
       }),
     ],
     [translate],

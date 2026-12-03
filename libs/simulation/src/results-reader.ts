@@ -4,6 +4,7 @@ export type PipeSimulation = {
   velocity: number;
   headloss: number;
   unitHeadloss: number;
+  leakage: number | null;
   status: "open" | "closed";
   waterAge: number | null;
   waterTrace: number | null;
@@ -113,6 +114,7 @@ export const simulationProperties = [
   "flow",
   "velocity",
   "unitHeadloss",
+  "leakage",
   "pressure",
   "minPressure",
   "maxPressure",

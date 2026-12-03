@@ -29,6 +29,8 @@ type CopyablePipeProperties = Pick<
   | "year"
   | "bulkReactionCoeff"
   | "wallReactionCoeff"
+  | "leakArea"
+  | "leakExpansion"
 >;
 type CopyablePipePropertyKeys = keyof CopyablePipeProperties;
 
@@ -167,6 +169,7 @@ const splitPipeIteratively = (
 
   const baseLabel = originalPipe.label;
   const currentPipes = [originalPipe];
+  const createdPipes: Pipe[] = [];
   let remainingSplits = [...splits];
 
   while (remainingSplits.length > 0) {
@@ -187,10 +190,15 @@ const splitPipeIteratively = (
     );
 
     currentPipes.splice(targetPipeIndex, 1, pipe1, pipe2);
+    createdPipes.push(pipe1, pipe2);
 
     remainingSplits = remainingSplits.slice(1);
   }
 
+  for (const pipe of createdPipes) {
+    if (pipe !== currentPipes[0])
+      labelManager.remove(baseLabel, "pipe", pipe.id);
+  }
   relabelPipes(labelManager, currentPipes, baseLabel);
 
   return currentPipes;
@@ -365,6 +373,8 @@ const copyPipeProperties = (source: Pipe, target: Pipe) => {
     "year",
     "bulkReactionCoeff",
     "wallReactionCoeff",
+    "leakArea",
+    "leakExpansion",
   ];
 
   for (const property of propertiesToCopy) {

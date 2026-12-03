@@ -1,127 +1,156 @@
 import * as Popover from "@radix-ui/react-popover";
 import clsx from "clsx";
-import { useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Button, StyledPopoverContent } from "src/components/elements";
-import { Tooltip } from "@epanet-js/ui-kit";
-import type { ScriptAssistantScope } from "src/lib/script-assistant";
+import { Callout, SelectorList } from "@epanet-js/ui-kit";
+import { useTranslate } from "src/hooks/use-translate";
+import { useStartUpgrade } from "src/hooks/use-paywall";
+import { useUserTracking } from "src/infra/user-tracking";
+import { UpgradeCard } from "src/components/form/paywall";
+import type {
+  ScriptAssistantFailure,
+  ScriptAssistantScope,
+  ScriptSyntaxError,
+} from "src/lib/script-assistant";
 import type { ScriptGeneration } from "./use-script-generation";
+import { useGenerationStatus } from "./use-generation-status";
 import {
   AiIcon,
-  ArrowUpIcon,
   ChevronDownIcon,
   ChevronLeftIcon,
-  FilterIcon,
+  ErrorIcon,
   PlayIcon,
-  StopSimulationIcon,
-  TableIcon,
-  TagIcon,
+  StopIcon,
+  TipIcon,
   VisibilityOnIcon,
+  WarningIcon,
 } from "src/icons";
 
 type Scope = ScriptAssistantScope;
 
-const scopes: {
-  value: Scope;
-  label: string;
-  description: string;
-  available: boolean;
-}[] = [
-  {
-    value: "script",
-    label: "Script only",
-    description: "Your message and this script.",
-    available: true,
-  },
-  {
-    value: "scriptAndOutput",
-    label: "Script + console output",
-    description: "Adds the output of the last run, errors included.",
-    available: false,
-  },
-  {
-    value: "anonymizedNetwork",
-    label: "Script + anonymized network",
-    description:
-      "Adds every asset and its attributes, without labels, custom attributes or coordinates.",
-    available: false,
-  },
-  {
-    value: "network",
-    label: "Script + whole network",
-    description: "Adds every asset, its attributes and the last results.",
-    available: false,
-  },
+export const AssistantUpgrade = ({
+  source,
+}: {
+  source: "composer" | "editor";
+}) => {
+  const translate = useTranslate();
+  const startUpgrade = useStartUpgrade();
+  const userTracking = useUserTracking();
+
+  useEffect(() => {
+    userTracking.capture({ name: "script.assistantUpgradeSeen", source });
+  }, [userTracking, source]);
+
+  return (
+    <UpgradeCard
+      title={translate("scripting.assistant.upgrade.title")}
+      description={translate("scripting.assistant.upgrade.description")}
+    >
+      <Button
+        variant="primary"
+        onClick={() => {
+          userTracking.capture({
+            name: "script.assistantUpgradeClicked",
+            source,
+          });
+          startUpgrade("scriptAssistant");
+        }}
+      >
+        {translate("upgrade")}
+      </Button>
+    </UpgradeCard>
+  );
+};
+
+const MAX_GROWN_LINES = 5;
+
+const scopes: { value: Scope; available: boolean }[] = [
+  { value: "script", available: true },
+  { value: "scriptAndOutput", available: false },
+  { value: "anonymizedNetwork", available: false },
+  { value: "fullNetwork", available: false },
 ];
 
 export const ScriptAssistant = ({
+  isLocked,
   onBack,
   onSend,
   onWriteMyself,
   generation,
+  failure,
   onStop,
 }: {
+  isLocked: boolean;
   onBack: () => void;
   onSend: (prompt: string, scope: Scope) => void;
   onWriteMyself: () => void;
   generation: ScriptGeneration | null;
+  failure: ScriptAssistantFailure | null;
   onStop: () => void;
 }) => {
+  const translate = useTranslate();
   const [prompt, setPrompt] = useState("");
+  const status = useGenerationStatus(generation);
 
   return (
     <div className="h-full min-h-0 flex flex-col">
       <div className="flex items-center gap-1 px-2 py-2 border-b">
-        <Button variant="quiet" aria-label="Back" onClick={onBack}>
+        <Button
+          variant="quiet"
+          className="h-8 w-8 justify-center"
+          aria-label={translate("back")}
+          onClick={onBack}
+        >
           <ChevronLeftIcon />
         </Button>
-        <h1 className="min-w-0 truncate px-1 text-sm font-semibold">
-          Create a script
+        <h1 className="min-w-0 -ml-1 truncate px-1 text-sm font-semibold">
+          {translate("scripting.createScript")}
         </h1>
       </div>
       <div className="flex-auto min-h-0 overflow-y-auto">
         <div className="min-h-full flex flex-col justify-center px-5 py-6">
           <AiIcon size="2xl" className="self-center text-subtle" />
           <h2 className="py-4 text-center text-size-base font-semibold text-subtle">
-            Describe the script you want
+            {translate("scripting.assistant.describeScript")}
           </h2>
           <ul className="flex flex-col gap-2 mb-4 text-size-base text-subtle">
-            <Hint icon={<FilterIcon size="md" />}>
-              Say what to find, like pipes at or below 100 mm or nodes under 20
-              m of pressure.
-            </Hint>
-            <Hint icon={<TableIcon size="md" />}>
-              Say what to hand back: a table, a CSV file or a selection on the
-              map.
-            </Hint>
-            <Hint icon={<TagIcon size="md" />}>
-              Use the names in your model: zones, custom attributes, patterns.
+            <Hint icon={<TipIcon size="md" />}>
+              {translate("scripting.assistant.exampleExportCsv")}
             </Hint>
           </ul>
-          <AssistantComposer
-            label="Describe the script you want"
-            placeholder="Select every pipe at or below 100 mm and export them as CSV"
-            rows={3}
-            value={prompt}
-            onChange={setPrompt}
-            onSend={onSend}
-            busy={
-              generation && {
-                prompt: generation.prompt,
-                status: "Writing script…",
+          {isLocked ? (
+            <AssistantUpgrade source="composer" />
+          ) : (
+            <AssistantComposer
+              label={translate("scripting.assistant.describeScript")}
+              placeholder={translate(
+                "scripting.assistant.describeScriptPlaceholder",
+              )}
+              submitLabel={translate("scripting.assistant.create")}
+              submitVariant="primary"
+              rows={3}
+              value={prompt}
+              onChange={setPrompt}
+              onSend={onSend}
+              busy={
+                generation && status !== null
+                  ? { prompt: generation.prompt, status: status }
+                  : null
               }
-            }
-            onStop={onStop}
-            autoFocus
-          />
+              onStop={onStop}
+              failure={failure}
+              autoFocus
+            />
+          )}
           <Button
             variant="default"
             size="sm"
             onClick={onWriteMyself}
             aria-hidden={generation !== null}
             tabIndex={generation ? -1 : undefined}
-            className={clsx("self-center mt-4", generation && "invisible")}
+            className={clsx("self-center mt-12", generation && "invisible")}
           >
-            Write script myself
+            {translate("scripting.assistant.writeMyself")}
           </Button>
         </div>
       </div>
@@ -132,6 +161,8 @@ export const ScriptAssistant = ({
 export const AssistantComposer = ({
   label,
   placeholder,
+  submitLabel,
+  submitVariant,
   rows,
   value,
   onChange,
@@ -139,9 +170,15 @@ export const AssistantComposer = ({
   busy,
   onStop,
   autoFocus = false,
+  height = null,
+  boxRef,
+  failure,
+  syntaxError = null,
 }: {
   label: string;
   placeholder: string;
+  submitLabel: string;
+  submitVariant: "primary" | "default";
   rows: 2 | 3;
   value: string;
   onChange: (value: string) => void;
@@ -149,9 +186,33 @@ export const AssistantComposer = ({
   busy: { prompt: string; status: string } | null;
   onStop: () => void;
   autoFocus?: boolean;
+  height?: number | null;
+  boxRef?: React.Ref<HTMLDivElement>;
+  failure: ScriptAssistantFailure | null;
+  syntaxError?: ScriptSyntaxError | null;
 }) => {
+  const translate = useTranslate();
   const [scope, setScope] = useState<Scope>("script");
   const canSend = value.trim() !== "";
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
+
+  useLayoutEffect(
+    function growWithText() {
+      const textarea = textareaRef.current;
+      if (!textarea) return;
+      if (height !== null) {
+        textarea.style.height = "";
+        return;
+      }
+      const lineHeight = parseFloat(getComputedStyle(textarea).lineHeight);
+      textarea.style.height = "auto";
+      const maxHeight = Number.isNaN(lineHeight)
+        ? Infinity
+        : lineHeight * MAX_GROWN_LINES;
+      textarea.style.height = `${Math.min(textarea.scrollHeight, maxHeight)}px`;
+    },
+    [value, height],
+  );
 
   const send = () => {
     if (canSend) onSend(value.trim(), scope);
@@ -159,27 +220,31 @@ export const AssistantComposer = ({
 
   if (busy) {
     return (
-      <div
-        role="status"
-        aria-live="polite"
-        className="rounded-sm border border-strong bg-base p-2"
-      >
-        <p
-          className={clsx(
-            "text-size-base text-subtle whitespace-pre-wrap break-words",
-            rows === 3 ? "h-15 line-clamp-3" : "h-10 line-clamp-2",
-          )}
+      <div role="status" aria-live="polite">
+        <div
+          ref={boxRef}
+          style={height !== null ? { height } : undefined}
+          className="flex flex-col rounded-base border border-strong bg-base p-2"
         >
-          {busy.prompt}
-        </p>
+          <p
+            className={clsx(
+              "text-size-base text-subtle whitespace-pre-wrap break-words",
+              height !== null
+                ? "flex-1 min-h-0 overflow-hidden"
+                : clsx("line-clamp-5", rows === 3 ? "min-h-15" : "min-h-10"),
+            )}
+          >
+            {busy.prompt}
+          </p>
+        </div>
         <div className="flex items-center gap-2 mt-2">
           <AiIcon className="text-accent animate-pulse" />
           <span className="flex-1 text-size-small font-medium text-default">
             {busy.status}
           </span>
           <Button variant="default" size="xs" onClick={onStop} className="h-7">
-            <StopSimulationIcon size="sm" />
-            Stop
+            <StopIcon size="sm" />
+            {translate("scripting.assistant.stop")}
           </Button>
         </div>
       </div>
@@ -187,33 +252,70 @@ export const AssistantComposer = ({
   }
 
   return (
-    <div className="rounded-sm border border-strong bg-base p-2 focus-within:border-accent focus-within:ring-1 focus-within:ring-accent">
-      <textarea
-        aria-label={label}
-        placeholder={placeholder}
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        onKeyDown={(e) => {
-          if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
-            e.preventDefault();
-            send();
-          }
-        }}
-        rows={rows}
-        autoFocus={autoFocus}
-        className="block w-full resize-none border-0 bg-transparent p-0 text-size-base text-default outline-none focus:ring-0 placeholder:text-subtle"
-      />
+    <div>
+      <div
+        ref={boxRef}
+        style={height !== null ? { height } : undefined}
+        className="flex flex-col rounded-base border border-strong bg-base p-2 focus-within:border-accent focus-within:ring-1 focus-within:ring-accent"
+      >
+        <textarea
+          ref={textareaRef}
+          aria-label={label}
+          placeholder={placeholder}
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+          onKeyDown={(e) => {
+            if (
+              e.key === "Enter" &&
+              !e.shiftKey &&
+              !e.nativeEvent.isComposing
+            ) {
+              e.preventDefault();
+              send();
+            }
+          }}
+          rows={rows}
+          autoFocus={autoFocus}
+          className={clsx(
+            "block w-full resize-none border-0 bg-transparent p-0 text-size-base text-default outline-none focus:ring-0 placeholder:text-subtle",
+            height !== null && "flex-1 min-h-0",
+          )}
+        />
+      </div>
+      {failure && (
+        <Callout
+          variant="error"
+          Icon={ErrorIcon}
+          title={translate(`scripting.assistant.failures.${failure}.title`)}
+          description={translate(
+            `scripting.assistant.failures.${failure}.description`,
+          )}
+          className="mt-2"
+        />
+      )}
+      {syntaxError && (
+        <Callout
+          variant="warning"
+          Icon={WarningIcon}
+          title={translate("scripting.assistant.syntaxError.title")}
+          description={translate(
+            "scripting.assistant.syntaxError.description",
+            String(syntaxError.line),
+            String(syntaxError.column),
+          )}
+          className="mt-2"
+        />
+      )}
       <div className="flex items-center justify-between gap-2 mt-2">
         <ScopeSelector value={scope} onChange={setScope} />
         <Button
-          variant="primary"
-          aria-label="Send"
-          title="Send"
+          variant={submitVariant}
+          size="xs"
           disabled={!canSend}
           onClick={send}
-          className="h-7 w-7 justify-center"
+          className="h-7"
         >
-          <ArrowUpIcon />
+          {submitLabel}
         </Button>
       </div>
     </div>
@@ -221,43 +323,29 @@ export const AssistantComposer = ({
 };
 
 export const AssistantFooter = ({
-  isComposerOpen,
-  onToggleComposer,
   onRun,
   isRunDisabled,
 }: {
-  isComposerOpen: boolean;
-  onToggleComposer: () => void;
   onRun: () => void;
   isRunDisabled: boolean;
-}) => (
-  <div className="flex items-center gap-2 p-2 border-t">
-    <Tooltip delayDuration={700} content="Ask AI">
+}) => {
+  const translate = useTranslate();
+
+  return (
+    <div className="flex items-center gap-2 p-2 border-t">
       <Button
-        variant="quiet"
-        aria-label="Ask AI"
-        aria-pressed={isComposerOpen}
-        onClick={onToggleComposer}
-        className={clsx(
-          "h-8 w-8 justify-center",
-          isComposerOpen && "bg-base-hover text-accent",
-        )}
+        variant="primary"
+        size="full-width"
+        onClick={onRun}
+        disabled={isRunDisabled}
+        className="h-8"
       >
-        <AiIcon />
+        <PlayIcon />
+        {translate("scripting.run")}
       </Button>
-    </Tooltip>
-    <Button
-      variant="primary"
-      size="full-width"
-      onClick={onRun}
-      disabled={isRunDisabled}
-      className="h-8"
-    >
-      <PlayIcon />
-      Run
-    </Button>
-  </div>
-);
+    </div>
+  );
+};
 
 const Hint = ({
   icon,
@@ -266,7 +354,7 @@ const Hint = ({
   icon: React.ReactNode;
   children: React.ReactNode;
 }) => (
-  <li className="flex items-start gap-1">
+  <li className="flex items-start gap-2">
     <span className="shrink-0 mt-0.5">{icon}</span>
     <span>{children}</span>
   </li>
@@ -279,76 +367,56 @@ const ScopeSelector = ({
   value: Scope;
   onChange: (scope: Scope) => void;
 }) => {
+  const translate = useTranslate();
   const [isOpen, setIsOpen] = useState(false);
-  const current = scopes.find((scope) => scope.value === value) ?? scopes[0];
+  const scopeLabel = (scope: Scope) =>
+    translate(`scripting.assistant.scopes.${scope}.label`);
 
   return (
     <Popover.Root open={isOpen} onOpenChange={setIsOpen}>
       <Popover.Trigger asChild>
         <Button
-          variant="default"
+          variant="quiet"
           size="xs"
-          aria-label={`What the AI can see: ${current.label}`}
+          aria-label={translate(
+            "scripting.assistant.whatTheAiCanSeeValue",
+            scopeLabel(value),
+          )}
           className="h-7 gap-1 whitespace-nowrap"
         >
           <VisibilityOnIcon size="sm" />
-          {current.label}
+          {scopeLabel(value)}
           <ChevronDownIcon size="sm" />
         </Button>
       </Popover.Trigger>
       <Popover.Portal>
         <StyledPopoverContent
           size="sm"
+          flush="yes"
           align="start"
           side="top"
           sideOffset={4}
-          aria-labelledby="script-assistant-scope-title"
+          aria-label={translate("scripting.assistant.whatTheAiCanSee")}
+          onOpenAutoFocus={(e) => e.preventDefault()}
+          className="flex flex-col overflow-hidden text-size-base"
         >
-          <h3
-            id="script-assistant-scope-title"
-            className="pb-2 text-size-base font-semibold text-default"
-          >
-            What the AI can see
-          </h3>
-          <div role="radiogroup" className="flex flex-col gap-0.5">
-            {scopes.map((scope) => {
-              const isChecked = scope.value === value;
-              return (
-                <label
-                  key={scope.value}
-                  className={clsx(
-                    "flex items-start gap-x-2 -mx-1 px-1 py-2 rounded-sm",
-                    isChecked && "bg-accent-tint",
-                    scope.available
-                      ? "cursor-pointer"
-                      : "cursor-not-allowed opacity-50",
-                    scope.available && !isChecked && "hover:bg-base-hover",
-                  )}
-                >
-                  <input
-                    type="radio"
-                    name="script-assistant-scope"
-                    value={scope.value}
-                    checked={isChecked}
-                    disabled={!scope.available}
-                    onChange={() => {
-                      onChange(scope.value);
-                      setIsOpen(false);
-                    }}
-                    className="mt-0.5 shrink-0 text-accent-hover focus:ring-accent disabled:opacity-50"
-                  />
-                  <span className="flex flex-col gap-y-0.5">
-                    <span className="text-size-base font-semibold text-default">
-                      {scope.label}
-                    </span>
-                    <span className="text-size-small text-subtle">
-                      {scope.description}
-                    </span>
-                  </span>
-                </label>
-              );
-            })}
-          </div>
+          <SelectorList<Scope>
+            options={scopes.map((scope) => ({
+              value: scope.value,
+              label: scopeLabel(scope.value),
+              description: translate(
+                `scripting.assistant.scopes.${scope.value}.description`,
+              ),
+              disabled: !scope.available,
+            }))}
+            selected={value}
+            onCommit={(scope) => {
+              if (scope !== null) onChange(scope);
+              setIsOpen(false);
+            }}
+            onClose={() => setIsOpen(false)}
+            descriptionPlacement="below"
+          />
         </StyledPopoverContent>
       </Popover.Portal>
     </Popover.Root>

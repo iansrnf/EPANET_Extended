@@ -5,6 +5,30 @@ import {
   type SimulationState,
 } from "src/state/simulation";
 import { simulationDerivedAtom } from "src/state/derived-branch-state";
+import { branchStateAtom } from "src/state/branch-state";
+import { worktreeAtom } from "src/state/scenarios";
+
+export const commitBranchSimulationResultAtom = atom(
+  null,
+  (get, set, branchId: string, simulation: SimulationState): void => {
+    const states = get(branchStateAtom);
+    const branch = states.get(branchId);
+    if (!branch) return;
+
+    set(
+      branchStateAtom,
+      new Map(states).set(branchId, {
+        ...branch,
+        simulation,
+        simulationSourceId: branchId,
+      }),
+    );
+    if (get(worktreeAtom).activeBranchId === branchId) {
+      set(simulationStepTransitionDurationAtom, 0);
+      set(simulationStepAtom, 0);
+    }
+  },
+);
 
 // Updates land in one batch so simulationResultsAsyncDerivedAtom never
 // recomputes against the incoming step paired with the outgoing reader, which

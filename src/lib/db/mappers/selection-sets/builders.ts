@@ -8,7 +8,7 @@ import {
   type SelectionSetGroup,
   resolveGroupId,
 } from "src/lib/collections";
-import { USelection } from "src/selection";
+import { USelection } from "src/selection/core";
 
 export const buildSelectionSetsData = (
   rawRows: unknown[],

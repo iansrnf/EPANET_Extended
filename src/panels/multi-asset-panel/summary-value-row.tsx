@@ -43,6 +43,12 @@ import {
   useFeatureLock,
 } from "src/components/form/paywall";
 
+const UNTRANSLATED_LABELS: Record<string, string> = {
+  leakage: "Leakage",
+  leakArea: "Leak area",
+  leakExpansion: "Leak expansion",
+};
+
 const useSummaryPrimitives = (propertyStats: PropertyStats) => {
   const distinctBuckets = getDistinctBucketCount(propertyStats);
   const emptyBucket = getEmptyBucket(propertyStats);
@@ -78,9 +84,7 @@ export const LazyStatsPopoverButton = ({
   label: string;
   property: string;
   loadDetails: () =>
-    | DetailedPropertyStats
-    | null
-    | Promise<DetailedPropertyStats | null>;
+    DetailedPropertyStats | null | Promise<DetailedPropertyStats | null>;
   onSelectAssets?: (assetIds: AssetId[], property: string) => void;
 }) => {
   const [isOpen, setIsOpen] = useState(false);
@@ -132,7 +136,7 @@ export const LazyStatsPopoverButton = ({
     <P.Root open={isOpen} onOpenChange={handleOpenChange}>
       <P.Trigger
         aria-label={`Stats for: ${label}`}
-        className="shrink-0 w-7 h-7 flex items-center justify-center rounded-xs text-subtle hover:text-default hover:bg-base-hover"
+        className="shrink-0 w-7 h-7 flex items-center justify-center rounded-base text-subtle hover:text-default hover:bg-base-hover"
       >
         <MultipleValuesIcon />
       </P.Trigger>
@@ -253,10 +257,11 @@ export function SummaryValueRow({
     "labelKey" in config && config.labelKey
       ? config.labelKey
       : propertyStats.property;
+  const name = UNTRANSLATED_LABELS[labelKey] ?? translate(labelKey);
   const label =
     propertyStats.type === "quantity" && propertyStats.unit
-      ? `${translate(labelKey)} (${translateUnit(propertyStats.unit)})`
-      : translate(labelKey);
+      ? `${name} (${translateUnit(propertyStats.unit)})`
+      : name;
 
   const paywallFeature = config.paywall;
   const { isLocked } = useFeatureLock(paywallFeature);
@@ -331,10 +336,13 @@ export function ReadOnlySummaryValueRow({
   const translate = useTranslate();
   const translateUnit = useTranslateUnit();
 
+  const name =
+    UNTRANSLATED_LABELS[propertyStats.property] ??
+    translate(propertyStats.property);
   const label =
     propertyStats.type === "quantity" && propertyStats.unit
-      ? `${translate(propertyStats.property)} (${translateUnit(propertyStats.unit)})`
-      : translate(propertyStats.property);
+      ? `${name} (${translateUnit(propertyStats.unit)})`
+      : name;
 
   const { emptyBucket, isMixed, singleValue, hasOnlyEmpty, decimals } =
     useSummaryPrimitives(propertyStats);

@@ -4,6 +4,8 @@ import {
   Pipe,
   LabelManager,
   AssetFactory,
+  type ReservoirBuildData,
+  type TankBuildData,
 } from "@epanet-js/hydraulic-model";
 import { ModelOperation } from "../model-operation";
 import { Position } from "geojson";
@@ -20,10 +22,15 @@ import {
 
 type NodeType = "junction" | "reservoir" | "tank";
 
+export type NodeBuildProperties = Pick<ReservoirBuildData, "head"> &
+  Pick<TankBuildData, "initialLevel" | "minLevel" | "maxLevel" | "diameter">;
+
 type InputData = {
   nodeType: NodeType;
   coordinates: Position;
   elevation?: number | null;
+  label?: string;
+  properties?: NodeBuildProperties;
   pipeIdsToSplit?: AssetId[];
   lengthUnit: Unit;
   assetFactory: AssetFactory;
@@ -48,6 +55,8 @@ const planAddition = (
     nodeType,
     coordinates,
     elevation = 0,
+    label,
+    properties = {},
     pipeIdsToSplit,
     lengthUnit,
     assetFactory,
@@ -64,9 +73,8 @@ const planAddition = (
   const node = createNode(
     assetFactory,
     nodeType,
-    coordinates,
-    elevation,
-    isActive,
+    { coordinates, elevation, label, isActive },
+    properties,
   );
   addMissingLabel(labelManager, node);
 
@@ -98,28 +106,26 @@ const planAddition = (
 const createNode = (
   assetFactory: AssetFactory,
   nodeType: NodeType,
-  coordinates: Position,
-  elevation: number | null,
-  isActive: boolean,
+  data: {
+    coordinates: Position;
+    elevation: number | null;
+    label?: string;
+    isActive: boolean;
+  },
+  { head, initialLevel, minLevel, maxLevel, diameter }: NodeBuildProperties,
 ): NodeAsset => {
   switch (nodeType) {
     case "junction":
-      return assetFactory.createJunction({
-        coordinates,
-        elevation,
-        isActive,
-      });
+      return assetFactory.createJunction(data);
     case "reservoir":
-      return assetFactory.createReservoir({
-        coordinates,
-        elevation,
-        isActive,
-      });
+      return assetFactory.createReservoir({ ...data, head });
     case "tank":
       return assetFactory.createTank({
-        coordinates,
-        elevation,
-        isActive,
+        ...data,
+        initialLevel,
+        minLevel,
+        maxLevel,
+        diameter,
       });
     default:
       throw new Error(`Unsupported node type: ${nodeType as string}`);

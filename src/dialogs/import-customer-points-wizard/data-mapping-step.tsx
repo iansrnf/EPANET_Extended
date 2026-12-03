@@ -6,7 +6,7 @@ import React, {
   useRef,
   useState,
 } from "react";
-import { numericChecks } from "src/lib/model-attributes-validation";
+import { numericChecks } from "@epanet-js/hydraulic-model";
 import { Feature } from "geojson";
 import { useTranslate } from "src/hooks/use-translate";
 import { useTranslateUnit } from "src/hooks/use-translate-unit";
@@ -14,7 +14,6 @@ import { useUserTracking } from "src/infra/user-tracking";
 import { useAtomValue } from "jotai";
 import { projectSettingsAtom } from "src/state/project-settings";
 import { stagingModelDerivedAtom } from "src/state/derived-branch-state";
-import { modelFactoriesAtom } from "src/state/model-factories";
 import {
   buildCustomerPointPreviewFactory,
   CustomerPoint,
@@ -56,7 +55,6 @@ import { sourceErrorKey } from "./source-error-key";
 import { awaitsCoordinates } from "./use-wizard-state";
 import { useFeatureLock } from "src/components/form/paywall";
 import { planImportAttributes } from "src/lib/custom-attributes/plan-import-attributes";
-import { useFeatureFlag } from "src/hooks/use-feature-flags";
 const CONSTANT_PATTERN_ID = 0;
 const MAX_PREVIEW_ROWS = 15;
 
@@ -80,8 +78,6 @@ export const DataMappingStep: React.FC<{
   const userTracking = useUserTracking();
   const projectSettings = useAtomValue(projectSettingsAtom);
   const hydraulicModel = useAtomValue(stagingModelDerivedAtom);
-  const { labelManager, idPools } = useAtomValue(modelFactoriesAtom);
-  const isCpImportChangesetOn = useFeatureFlag("FLAG_CP_IMPORT_CHANGESET");
   const labelMaxLength = useLabelMaxLength();
   const { isLocked: customAttributesLocked } =
     useFeatureLock("customAttributes");
@@ -200,7 +196,6 @@ export const DataMappingStep: React.FC<{
               )
             : undefined;
 
-        const previewIdGenerator = idPools.forPool("customerPoint").copy();
         const records = network.customerPoints ?? [];
         const buildOptions = {
           toDemand: (value: number) =>
@@ -213,11 +208,8 @@ export const DataMappingStep: React.FC<{
 
         const built = await buildCustomerPoints(records, features, {
           ...buildOptions,
-          factory: buildCustomerPointPreviewFactory(
-            isCpImportChangesetOn ? new LabelManager() : labelManager,
-            previewIdGenerator,
-          ),
-          createLimit: isCpImportChangesetOn ? MAX_PREVIEW_ROWS : undefined,
+          factory: buildCustomerPointPreviewFactory(new LabelManager()),
+          createLimit: MAX_PREVIEW_ROWS,
           issues,
           signal,
         });
@@ -228,7 +220,7 @@ export const DataMappingStep: React.FC<{
           factory,
           { onProgress, signal: buildSignal },
         ) =>
-          buildCustomerPoints(records, features, {
+          buildCustomerPoints(records, [], {
             ...buildOptions,
             factory,
             issues: new CustomerPointsIssuesAccumulator(),
@@ -239,9 +231,7 @@ export const DataMappingStep: React.FC<{
         setParsedDataSummary({
           validCustomerPoints: customerPoints,
           validCount,
-          ...(isCpImportChangesetOn
-            ? { buildAll }
-            : { idGenerator: previewIdGenerator }),
+          buildAll,
           customerPointDemands: demands,
           issues: issues.buildResult(),
           totalCount: features.length,
@@ -291,9 +281,6 @@ export const DataMappingStep: React.FC<{
       projectSettings.units,
       customAttributesLocked,
       hydraulicModel.customAttributes,
-      labelManager,
-      isCpImportChangesetOn,
-      idPools,
       labelMaxLength,
       setParsedDataSummary,
       setLoading,
@@ -727,7 +714,7 @@ export const DataMappingStep: React.FC<{
             variant="error"
             description={error}
             Icon={ErrorIcon}
-            className="border rounded-md mt-4"
+            className="mt-4"
           />
         )}
 
@@ -848,7 +835,7 @@ export const CustomerPointsTable: React.FC<CustomerPointsTableProps> = ({
           localizeDecimal(validCount),
         )}
       </h4>
-      <div className="overflow-x-auto mt-2 border rounded-lg">
+      <div className="overflow-x-auto mt-2 border rounded-base">
         <table className="min-w-full text-size-base">
           <thead className="bg-panel sticky top-0">
             <tr>
@@ -961,7 +948,7 @@ export const IssuesSummary: React.FC<IssuesSummaryProps> = ({ issues }) => {
         )}
       </h2>
       <div className="space-y-4">
-        <div className="p-3 bg-yellow-50 border border-yellow-200 rounded-md">
+        <div className="p-3 bg-yellow-50 border border-yellow-200 rounded-base">
           <p className="text-size-base text-yellow-800">
             {translate(
               "importCustomerPoints.wizard.dataMapping.messages.skippedRowsWarning",
@@ -1040,7 +1027,7 @@ export const IssueSection: React.FC<IssueSectionProps> = ({
   const translate = useTranslate();
 
   return (
-    <div className="border rounded-md">
+    <div className="border rounded-base">
       <button
         className="w-full px-3 py-2 text-left text-size-base text-default hover:bg-panel flex items-center justify-between"
         onClick={() => setIsExpanded(!isExpanded)}
@@ -1056,7 +1043,7 @@ export const IssueSection: React.FC<IssueSectionProps> = ({
             {features.slice(0, 3).map((feature, index) => (
               <div
                 key={index}
-                className="text-size-small font-mono bg-base p-2 rounded-sm border text-default"
+                className="text-size-small font-mono bg-base p-2 rounded-base border text-default"
               >
                 {JSON.stringify(feature)}
               </div>

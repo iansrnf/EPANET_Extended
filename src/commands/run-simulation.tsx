@@ -1,7 +1,10 @@
 import { useSetAtom } from "jotai";
 import { useAtomCallback } from "jotai/utils";
 import { useCallback, useRef } from "react";
-import { buildInp } from "src/simulation/build-inp";
+import {
+  buildSimulationInp,
+  buildSimulationInpBytes,
+} from "src/simulation/build-inp";
 import { dialogAtom } from "src/state/dialog";
 import {
   stagingModelDerivedAtom,
@@ -9,28 +12,21 @@ import {
   simulationSettingsDerivedAtom,
   simulationSourceIdDerivedAtom,
 } from "src/state/derived-branch-state";
-import { branchStateAtom } from "src/state/branch-state";
 import { projectSettingsAtom } from "src/state/project-settings";
-import { commitSimulationResultAtom } from "src/state/simulation-step";
 import { simulationStartDateTimeAtom } from "src/state/simulation-timeline";
-import { setSimulationClockTime } from "src/lib/simulation-clock-time";
-import { getSimulationMetadata } from "src/simulation/epanet/simulation-metadata";
-import { clearQuickGraphPropertyAtom } from "src/state/quick-graph";
-import { clearSymbologyForPropertyAtom } from "src/state/map-symbology";
+import { getSimulationClockTime } from "src/lib/simulation-clock-time";
+import { InMemoryStorage, isOPFSAvailable } from "src/infra/storage";
+import { isScriptSimulatingAtom } from "src/state/simulation";
 import {
   ProgressCallback,
   runSimulation as runSimulationWorker,
-  EPSResultsReader,
 } from "src/simulation";
+import { useRecordSimulationRun } from "src/hooks/use-record-simulation-run";
 import { getAppId } from "src/infra/app-instance";
-import {
-  OPFSStorage,
-  InMemoryStorage,
-  isOPFSAvailable,
-} from "src/infra/storage";
 import { worktreeAtom } from "src/state/scenarios";
 import { nanoid } from "src/lib/id";
 import { useUserTracking } from "src/infra/user-tracking";
+import { useFeatureFlag } from "src/hooks/use-feature-flags";
 import { useShowNetworkReview } from "src/commands/show-network-review";
 import { selectedReviewCheckAtom } from "src/state/network-review";
 import {
@@ -54,6 +50,8 @@ export const useRunSimulation = () => {
   const showNetworkReview = useShowNetworkReview();
   const { ensureFresh } = useReviewChecks();
   const isCheckingRef = useRef(false);
+  const recordSimulationRun = useRecordSimulationRun();
+  const isInpBufferOn = useFeatureFlag("FLAG_INP_BUFFER");
 
   const runSimulation = useAtomCallback(
     useCallback(
@@ -66,6 +64,8 @@ export const useRunSimulation = () => {
           ignoreLabel?: string;
         },
       ) => {
+        if (get(isScriptSimulatingAtom)) return;
+
         const hydraulicModel = get(stagingModelDerivedAtom);
         const simulationSettings = get(simulationSettingsDerivedAtom);
         const worktree = get(worktreeAtom);
@@ -73,22 +73,33 @@ export const useRunSimulation = () => {
         const startTimestamp = get(simulationStartDateTimeAtom);
 
         const run = async () => {
+          if (
+            get(isScriptSimulatingAtom) ||
+            get(worktreeAtom).activeBranchId !== worktree.activeBranchId ||
+            get(stagingModelDerivedAtom).version !== hydraulicModel.version ||
+            get(simulationSettingsDerivedAtom).version !==
+              simulationSettings.version
+          ) {
+            if (get(dialogAtom)?.type === "preSimulationChecks") {
+              setDialogState(null);
+            }
+            return;
+          }
           const currentSimulation = get(simulationDerivedAtom);
-          setSimulationState({ ...currentSimulation, status: "running" });
-          const inp = setSimulationClockTime(
-            buildInp(hydraulicModel, {
-              customerDemands: true,
-              usedPatterns: true,
-              usedCurves: true,
-              includeQuality:
-                simulationSettings.qualitySimulationType === "age" ||
-                simulationSettings.qualitySimulationType === "chemical",
-              simulationSettings,
-              units: projectSettings.units,
-              headlossFormula: projectSettings.headlossFormula,
-            }),
-            startTimestamp,
-          );
+          const runningSimulation = {
+            ...currentSimulation,
+            status: "running" as const,
+          };
+          setSimulationState(runningSimulation);
+          const inpOptions = {
+            startClockTime: getSimulationClockTime(startTimestamp),
+            simulationSettings,
+            units: projectSettings.units,
+            headlossFormula: projectSettings.headlossFormula,
+          };
+          const inp = isInpBufferOn
+            ? buildSimulationInpBytes(hydraulicModel, inpOptions)
+            : buildSimulationInp(hydraulicModel, inpOptions);
           const start = performance.now();
 
           let isCompleted = false;
@@ -111,8 +122,7 @@ export const useRunSimulation = () => {
           const appId = getAppId();
           const scenarioKey = worktree.activeBranchId;
           const runId = nanoid();
-          const hasBrowserStorage = await isOPFSAvailable();
-          const memoryStorage = hasBrowserStorage
+          const memoryStorage = (await isOPFSAvailable())
             ? undefined
             : new InMemoryStorage(runId, { shared: false });
           const previousReader =
@@ -135,66 +145,31 @@ export const useRunSimulation = () => {
 
           isCompleted = true;
 
-          let epsReader: EPSResultsReader | undefined = undefined;
-
-          if (status === "success" || status === "warning") {
-            const storage =
-              memoryStorage ?? new OPFSStorage(appId, scenarioKey, runId);
-            epsReader = new EPSResultsReader(storage);
-            try {
-              await epsReader.initialize(metadata);
-            } catch (error) {
-              await memoryStorage?.clearRun();
-              throw error;
-            }
-          }
-
-          if (status === "success" || status === "warning") {
-            if (simulationSettings.qualitySimulationType !== "age") {
-              set(clearQuickGraphPropertyAtom, "waterAge");
-              set(clearSymbologyForPropertyAtom, "waterAge");
-            }
-            if (simulationSettings.qualitySimulationType !== "trace") {
-              set(clearQuickGraphPropertyAtom, "waterTrace");
-              set(clearSymbologyForPropertyAtom, "waterTrace");
-            }
-            if (simulationSettings.qualitySimulationType !== "chemical") {
-              set(clearQuickGraphPropertyAtom, "chemicalConcentration");
-              set(clearSymbologyForPropertyAtom, "chemicalConcentration");
-            }
-          }
-
-          const simulationState = {
+          const epsReader = await recordSimulationRun({
             status,
             report,
+            metadata,
+            location: { appId, scenarioKey, runId },
             modelVersion: hydraulicModel.version,
-            settingsVersion: simulationSettings.version,
+            simulationSettings,
+            previousReader,
+            previousSourceId,
             startTimestamp,
-            reportingStartTime: epsReader
-              ? getSimulationMetadata(metadata).reportingStartTime
-              : undefined,
-            epsResultsReader: epsReader,
-            runLocation:
-              epsReader && hasBrowserStorage
-                ? { appId, scenarioKey, runId }
-                : undefined,
-          };
-          set(commitSimulationResultAtom, simulationState);
-          set(simulationSourceIdDerivedAtom, scenarioKey);
+            resultsStorage: memoryStorage,
+            previousSimulation: currentSimulation,
+            expectedSimulation: runningSimulation,
+          });
 
           if (
-            previousReader &&
-            previousReader !== epsReader &&
-            previousSourceId === scenarioKey
+            epsReader === null ||
+            get(worktreeAtom).activeBranchId !== scenarioKey ||
+            get(stagingModelDerivedAtom).version !== hydraulicModel.version ||
+            get(simulationSettingsDerivedAtom).version !==
+              simulationSettings.version
           ) {
-            const branchStates = get(branchStateAtom);
-            const stillDependedOn = Array.from(branchStates.entries()).some(
-              ([id, state]) =>
-                id !== scenarioKey && state.simulationSourceId === scenarioKey,
-            );
-            if (!stillDependedOn) {
-              void previousReader.dispose().catch(() => {});
-            }
+            if (get(dialogAtom)?.type === "simulationProgress")
+              setDialogState(null);
+            return;
           }
 
           const end = performance.now();
@@ -360,6 +335,8 @@ export const useRunSimulation = () => {
         userTracking,
         showNetworkReview,
         ensureFresh,
+        recordSimulationRun,
+        isInpBufferOn,
       ],
     ),
   );

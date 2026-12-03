@@ -14,6 +14,14 @@ type FeatureConfig = {
 };
 
 const FEATURE_CONFIG: Record<PaywallFeature, FeatureConfig> = {
+  scriptAssistant: {
+    permission: "canUseScriptAssistant",
+    dialog: { type: "upgrade", feature: "scriptAssistant" },
+  },
+  sensorData: {
+    permission: "canImportSensorData",
+    dialog: { type: "featurePaywall", feature: "sensorData" },
+  },
   scenarios: {
     permission: "canUseScenarios",
     dialog: { type: "featurePaywall", feature: "scenarios" },

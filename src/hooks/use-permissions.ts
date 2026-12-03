@@ -18,6 +18,9 @@ export type Permissions = {
   canUseCustomAttributes: boolean;
   canManageCollections: boolean;
   canImportSynergi: boolean;
+  canImportInfoworks: boolean;
+  canImportSensorData: boolean;
+  canUseScriptAssistant: boolean;
   canRunScripts: boolean;
   canEditScripts: boolean;
   canUpgrade: boolean;
@@ -44,6 +47,9 @@ export const resolvePermissions = (
     canUseCustomAttributes: hasPaidAccess || isDemoNetwork,
     canManageCollections: hasPaidAccess || isDemoNetwork,
     canImportSynergi: hasPaidAccess,
+    canImportInfoworks: hasPaidAccess,
+    canImportSensorData: hasPaidAccess || isDemoNetwork,
+    canUseScriptAssistant: (plan === "pro" && !trialActive) || plan === "teams",
     canRunScripts: hasPaidAccess || isDemoNetwork,
     canEditScripts: hasPaidAccess || isDemoNetwork,
     canUpgrade: plan === "free",

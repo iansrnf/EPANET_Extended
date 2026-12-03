@@ -39,6 +39,21 @@ export {
   type CrossingPipe,
   type EncodedCrossingPipes,
 } from "./crossing-pipes";
+export {
+  findTopologyIssues,
+  findReturnPath,
+  listTopologyIssues,
+  configuredJunctionDemands,
+  topologyFlowDirections,
+  PUMP_FEEDING_ITSELF_RULE_ID,
+  VALVE_FEEDING_ITSELF_RULE_ID,
+  JUNCTION_WITHOUT_SUPPLY_RULE_ID,
+  type TopologyIssue,
+  type JunctionsWithoutSupply,
+  type TopologyRuleId,
+  type JunctionDemandQueries,
+  type TopologyIssues,
+} from "./topology-issues";
 export * from "./model-attributes-validation";
 export {
   ORPHAN_ASSETS_RULE_ID,

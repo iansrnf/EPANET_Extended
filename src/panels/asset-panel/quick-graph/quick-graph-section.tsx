@@ -1,5 +1,5 @@
 import { useCallback, useMemo, useRef } from "react";
-import { useAtom, useAtomValue } from "jotai";
+import { useAtom, useAtomValue, useSetAtom } from "jotai";
 import { PinIcon, PinOffIcon } from "src/icons";
 import { Button } from "src/components/elements";
 import { Selector } from "@epanet-js/ui-kit";
@@ -12,72 +12,36 @@ import {
 } from "src/state/derived-branch-state";
 import { simulationStepAtom } from "src/state/simulation";
 import { worktreeAtom } from "src/state/scenarios";
+import { sensorsAtom } from "src/state/sensor-data";
+import { useSensorReadings } from "src/hooks/use-sensor-readings";
 import {
   assetPanelFooterAtom,
   quickGraphPropertyAtom,
+  defaultQuickGraphProperty,
   DEFAULT_FOOTER_HEIGHT,
+} from "src/state/quick-graph";
+import { useFeatureFlag } from "src/hooks/use-feature-flags";
+import {
   type QuickGraphAssetType,
   type QuickGraphPropertyByAssetType,
-} from "src/state/quick-graph";
+  QUICK_GRAPH_PROPERTIES,
+  toStatusStep,
+  readingsUpTo,
+  sensorReadingsStyle,
+  stepTimes,
+  timeStepAt,
+} from "src/lib/asset-graph";
 import type { QuantityProperty } from "@epanet-js/project-settings";
 import { getDecimals } from "@epanet-js/project-settings";
 import type { TimeSeries } from "src/simulation/epanet/eps-results-reader";
 import { type AssetId, type Valve } from "@epanet-js/hydraulic-model";
-import { useTimeSeries } from "./use-time-series";
-import { QuickGraphChart } from "./quick-graph-chart";
+import { useTimeSeries } from "src/hooks/use-time-series";
+import { useStatusValueLabels } from "src/hooks/use-status-value-labels";
+import { QuickGraphChart, type QuickGraphSeries } from "src/components/graphs";
+import { colors } from "src/lib/constants";
 import { useChangeTimestep } from "src/commands/change-timestep";
 import { RingSpinner } from "src/components/ring-spinner";
-
-const QUICK_GRAPH_PROPERTIES: {
-  [K in QuickGraphAssetType]: {
-    value: QuickGraphPropertyByAssetType[K];
-    labelKey: string;
-    quantityKey: QuantityProperty;
-  }[];
-} = {
-  junction: [
-    { value: "pressure", labelKey: "pressure", quantityKey: "pressure" },
-    { value: "head", labelKey: "head", quantityKey: "head" },
-    { value: "demand", labelKey: "actualDemand", quantityKey: "actualDemand" },
-  ],
-  pipe: [
-    { value: "flow", labelKey: "flow", quantityKey: "flow" },
-    { value: "velocity", labelKey: "velocity", quantityKey: "velocity" },
-    {
-      value: "headloss",
-      labelKey: "unitHeadloss",
-      quantityKey: "unitHeadloss",
-    },
-  ],
-  pump: [
-    { value: "flow", labelKey: "flow", quantityKey: "flow" },
-    { value: "head", labelKey: "pumpHead", quantityKey: "head" },
-    {
-      value: "setting",
-      labelKey: "pump.relativeSpeedSetting",
-      quantityKey: "speed",
-    },
-    { value: "status", labelKey: "status", quantityKey: "status" },
-  ],
-  valve: [
-    { value: "flow", labelKey: "flow", quantityKey: "flow" },
-    { value: "velocity", labelKey: "velocity", quantityKey: "velocity" },
-    { value: "headloss", labelKey: "headlossShort", quantityKey: "headloss" },
-    { value: "setting", labelKey: "setting", quantityKey: "tcvSetting" },
-  ],
-  tank: [
-    { value: "level", labelKey: "level", quantityKey: "level" },
-    { value: "volume", labelKey: "volume", quantityKey: "volume" },
-    { value: "netFlow", labelKey: "netFlow", quantityKey: "netFlow" },
-    { value: "pressure", labelKey: "pressure", quantityKey: "pressure" },
-    { value: "head", labelKey: "head", quantityKey: "head" },
-  ],
-  reservoir: [
-    { value: "pressure", labelKey: "pressure", quantityKey: "pressure" },
-    { value: "head", labelKey: "head", quantityKey: "head" },
-    { value: "netFlow", labelKey: "netFlow", quantityKey: "netFlow" },
-  ],
-};
+import { useTrackSensorComparison } from "src/hooks/use-track-sensor-comparison";
 
 const QUALITY_OPTIONS: {
   value: string;
@@ -87,6 +51,23 @@ const QUALITY_OPTIONS: {
   { value: "waterTrace", quantityKey: "waterTrace" },
   { value: "chemicalConcentration", quantityKey: "chemicalConcentration" },
 ];
+
+const LEAKAGE_OPTION = {
+  value: "leakage" as const,
+  label: "Leakage",
+  quantityKey: "flow" as QuantityProperty,
+};
+
+const useSelectedQuickGraphProperty = <T extends QuickGraphAssetType>(
+  assetType: T,
+): QuickGraphPropertyByAssetType[T] => {
+  const isLeakageOn = useFeatureFlag("FLAG_LEAKAGE");
+  const propertyByType = useAtomValue(quickGraphPropertyAtom);
+  const selected = propertyByType[assetType];
+  return !isLeakageOn && selected === LEAKAGE_OPTION.value
+    ? defaultQuickGraphProperty[assetType]
+    : selected;
+};
 
 export const useShowQuickGraph = () => {
   const simulation = useAtomValue(simulationDerivedAtom);
@@ -126,9 +107,6 @@ const getValveSettingQuantityKey = (valve: Valve): QuantityProperty | null => {
   return null;
 };
 
-const STATUS_OPEN = 1;
-const STATUS_CLOSED = 0;
-
 const QuickGraphSection = ({
   assetType,
   assetId,
@@ -139,12 +117,15 @@ const QuickGraphSection = ({
   const translate = useTranslate();
   const translateUnit = useTranslateUnit();
   const [footerState, setFooterState] = useAtom(assetPanelFooterAtom);
-  const [propertyByType, setPropertyByType] = useAtom(quickGraphPropertyAtom);
+  const setPropertyByType = useSetAtom(quickGraphPropertyAtom);
+  const isLeakageOn = useFeatureFlag("FLAG_LEAKAGE");
   const simulation = useAtomValue(simulationDerivedAtom);
   const simulationStep = useAtomValue(simulationStepAtom);
   const worktree = useAtomValue(worktreeAtom);
   const { units, formatting } = useAtomValue(projectSettingsAtom);
   const hydraulicModel = useAtomValue(stagingModelDerivedAtom);
+  const sensors = useAtomValue(sensorsAtom);
+  const sensorReadings = useSensorReadings();
   const { changeTimestep } = useChangeTimestep();
 
   const isInScenario = worktree.activeBranchId !== worktree.mainId;
@@ -152,35 +133,30 @@ const QuickGraphSection = ({
   const scenarioName = isInScenario ? (activeBranch?.name ?? null) : null;
   const baseLabel = isInScenario ? translate("scenarios.main") : null;
 
-  const selectedProperty = propertyByType[assetType];
+  const selectedProperty = useSelectedQuickGraphProperty(assetType);
   const selectedOption =
     QUICK_GRAPH_PROPERTIES[assetType].find(
       (opt) => opt.value === selectedProperty,
     ) ??
+    (selectedProperty === LEAKAGE_OPTION.value ? LEAKAGE_OPTION : undefined) ??
     QUALITY_OPTIONS.find(
       (opt: { value: string; quantityKey: QuantityProperty }) =>
         opt.value === selectedProperty,
     );
   const isStatusProperty = selectedProperty === "status";
 
-  const toStatusStep = (code: number) =>
-    code > 2 ? STATUS_OPEN : STATUS_CLOSED;
+  const sensor = useMemo(
+    () =>
+      sensors.find(
+        (candidate) =>
+          candidate.assetId === assetId &&
+          candidate.parameter === selectedProperty,
+      ) ?? null,
+    [sensors, assetId, selectedProperty],
+  );
+  const readings = sensor ? sensorReadings.get(sensor.id) : undefined;
 
-  const valueLabels = useMemo(() => {
-    if (!isStatusProperty) return null;
-
-    if (assetType == "pump") {
-      return new Map([
-        [STATUS_OPEN, translate("pump.on")],
-        [STATUS_CLOSED, translate("pump.off")],
-      ]);
-    }
-
-    return new Map([
-      [STATUS_OPEN, translate("statusOpen")],
-      [STATUS_CLOSED, translate("statusClosed")],
-    ]);
-  }, [isStatusProperty, translate, assetType]);
+  const valueLabels = useStatusValueLabels(assetType, isStatusProperty);
 
   const decimals = useMemo(() => {
     if (!selectedOption) return 0;
@@ -216,6 +192,61 @@ const QuickGraphSection = ({
   }, [baseData, isStatusProperty]);
   const timeStepIndex = simulationStep ?? 0;
 
+  useTrackSensorComparison(
+    "assetPanel",
+    sensor,
+    readings,
+    assetType,
+    data && values.length > 0 ? data.intervalSeconds : null,
+  );
+
+  const series = useMemo<QuickGraphSeries[]>(() => {
+    const intervalSeconds = data?.intervalSeconds ?? 0;
+    return [
+      {
+        label: scenarioName ?? (sensor ? translate("simulation") : null),
+        values,
+        times: stepTimes(values.length, intervalSeconds),
+        style: { type: "line", color: colors.purple500 },
+      },
+      ...(baseValues && baseData
+        ? [
+            {
+              label: baseLabel,
+              values: baseValues,
+              times: stepTimes(baseValues.length, baseData.intervalSeconds),
+              style: { type: "line", color: colors.gray400, width: 1.5 },
+            } satisfies QuickGraphSeries,
+          ]
+        : []),
+      ...(readings
+        ? [
+            {
+              label: translate("sensorData.panel.sensor"),
+              values: readings.values,
+              times: readings.times,
+              style: sensorReadingsStyle(
+                readingsUpTo(
+                  readings.times,
+                  Math.max(0, values.length - 1) * intervalSeconds,
+                ),
+              ),
+            } satisfies QuickGraphSeries,
+          ]
+        : []),
+    ];
+  }, [
+    baseValues,
+    baseData,
+    baseLabel,
+    scenarioName,
+    values,
+    sensor,
+    readings,
+    translate,
+    data,
+  ]);
+
   const propertyOptions = useMemo(() => {
     const hasCompletedSimulation =
       "epsResultsReader" in simulation && !!simulation.epsResultsReader;
@@ -223,7 +254,17 @@ const QuickGraphSection = ({
       ? simulation.epsResultsReader?.qualityType
       : null;
 
-    const baseOptions = QUICK_GRAPH_PROPERTIES[assetType];
+    const baseOptions =
+      assetType === "pipe" && isLeakageOn
+        ? [
+            ...QUICK_GRAPH_PROPERTIES[assetType],
+            {
+              value: LEAKAGE_OPTION.value,
+              labelKey: LEAKAGE_OPTION.value,
+              quantityKey: LEAKAGE_OPTION.quantityKey,
+            },
+          ]
+        : QUICK_GRAPH_PROPERTIES[assetType];
     const options =
       qualityType === "age"
         ? [
@@ -255,7 +296,10 @@ const QuickGraphSection = ({
             : baseOptions;
 
     return options.map((opt) => {
-      const label = translate(opt.labelKey);
+      const label =
+        opt.value === LEAKAGE_OPTION.value
+          ? LEAKAGE_OPTION.label
+          : translate(opt.labelKey);
       let quantityKey = opt.quantityKey;
       if (assetType === "valve" && opt.value === "setting") {
         const valve = hydraulicModel.assets.get(assetId) as Valve | undefined;
@@ -277,6 +321,7 @@ const QuickGraphSection = ({
     translateUnit,
     units,
     simulation,
+    isLeakageOn,
   ]);
 
   const handlePropertyChange = useCallback(
@@ -296,11 +341,29 @@ const QuickGraphSection = ({
     }));
   }, [setFooterState]);
 
-  const handleIntervalClick = useCallback(
-    (intervalIndex: number) => {
-      void changeTimestep(intervalIndex, "quick-graph");
+  const handleTimeClick = useCallback(
+    (seconds: number) => {
+      if (!data) return;
+      const intervalIndex = timeStepAt(
+        seconds,
+        data.intervalSeconds,
+        data.intervalsCount,
+      );
+      if (intervalIndex !== null) {
+        void changeTimestep(intervalIndex, "quick-graph");
+      }
     },
-    [changeTimestep],
+    [data, changeTimestep],
+  );
+
+  const timeRange = useMemo(
+    () => ({
+      start: 0,
+      end: data
+        ? Math.max(0, data.intervalsCount - 1) * data.intervalSeconds
+        : 0,
+    }),
+    [data],
   );
 
   const { isPinned } = footerState;
@@ -353,16 +416,12 @@ const QuickGraphSection = ({
         {data !== null ? (
           <div className="absolute inset-0">
             <QuickGraphChart
-              values={values}
-              baseValues={baseValues}
-              baseLabel={baseLabel}
-              intervalSeconds={data.intervalSeconds}
-              intervalsCount={data.intervalsCount}
-              currentIntervalIndex={timeStepIndex}
+              series={series}
+              timeRange={timeRange}
+              currentSeconds={timeStepIndex * data.intervalSeconds}
               decimals={decimals}
               valueLabels={valueLabels}
-              onIntevalClick={handleIntervalClick}
-              scenarioName={scenarioName}
+              onTimeClick={handleTimeClick}
             />
           </div>
         ) : (
@@ -382,8 +441,7 @@ export function useQuickGraph<T extends QuickGraphAssetType>(
   assetType: T,
 ) {
   const showQuickGraph = useShowQuickGraph();
-  const [propertyByType] = useAtom(quickGraphPropertyAtom);
-  const selectedProperty = propertyByType[assetType];
+  const selectedProperty = useSelectedQuickGraphProperty(assetType);
 
   const { data, baseData, isLoading } = useTimeSeries({
     assetId,

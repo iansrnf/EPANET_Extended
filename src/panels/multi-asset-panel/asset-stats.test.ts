@@ -94,6 +94,92 @@ describe("computeAssetsStats (light summary)", () => {
     });
   });
 
+  describe("pipe leakage", () => {
+    const IDS = { J1: 1, J2: 2, P1: 3, P2: 4 } as const;
+    const hydraulicModel = HydraulicModelBuilder.with()
+      .aJunction(IDS.J1)
+      .aJunction(IDS.J2)
+      .aPipe(IDS.P1, { startNodeId: IDS.J1, endNodeId: IDS.J2 })
+      .aPipe(IDS.P2, { startNodeId: IDS.J1, endNodeId: IDS.J2 })
+      .build();
+
+    const leakageStats = (
+      pipes: NonNullable<
+        Parameters<typeof createMockResultsReader>[0]
+      >["pipes"],
+    ) =>
+      find(
+        computeAssetsStats(
+          Array.from(hydraulicModel.assets.values()),
+          units,
+          formatting,
+          hydraulicModel,
+          defaultSimulationSettings,
+          createMockResultsReader({ pipes }),
+          inferRoughnessFor(hydraulicModel),
+        ).data.pipe.simulationResults,
+        "leakage",
+      ) as QuantityStats;
+
+    it("summarises the leakage of the selected pipes in flow units", () => {
+      const stats = leakageStats({
+        [IDS.P1]: { leakage: 0.5 },
+        [IDS.P2]: { leakage: 2 },
+      });
+
+      expect(stats.distinctCount).toBe(2);
+      expect(stats.unit).toBe(units.flow);
+    });
+
+    it("counts pipes without a leakage result as zero", () => {
+      const stats = leakageStats({
+        [IDS.P1]: { leakage: null },
+        [IDS.P2]: { leakage: null },
+      });
+
+      expect(stats.singleValue).toBe(0);
+    });
+  });
+
+  describe("pipe leak inputs", () => {
+    const IDS = { J1: 1, J2: 2, P1: 3, P2: 4 } as const;
+
+    const leakStats = (leakArea?: number) => {
+      const hydraulicModel = HydraulicModelBuilder.with()
+        .aJunction(IDS.J1)
+        .aJunction(IDS.J2)
+        .aPipe(IDS.P1, {
+          startNodeId: IDS.J1,
+          endNodeId: IDS.J2,
+          leakArea,
+          leakExpansion: 0.2,
+        })
+        .aPipe(IDS.P2, { startNodeId: IDS.J1, endNodeId: IDS.J2 })
+        .build();
+      const { leakage } = compute(hydraulicModel).data.pipe;
+      return {
+        area: find(leakage, "leakArea") as QuantityStats,
+        expansion: find(leakage, "leakExpansion") as QuantityStats,
+      };
+    };
+
+    it("summarises leak area and expansion in the leakage units", () => {
+      const { area, expansion } = leakStats(1.5);
+
+      expect(area.distinctCount).toBe(2);
+      expect(area.unit).toBe("mm^2/100m");
+      expect(expansion.distinctCount).toBe(2);
+      expect(expansion.unit).toBe("mm^2/m");
+    });
+
+    it("counts pipes without a leak area as zero", () => {
+      const { area } = leakStats();
+
+      expect(area.singleValue).toBe(0);
+      expect(area.emptyBucket).toBeUndefined();
+    });
+  });
+
   it("reports a valve whose setting is set by a flow modulating control", () => {
     const IDS = { J1: 1, J2: 2, J3: 3, V1: 4, V2: 5 } as const;
     const hydraulicModel = HydraulicModelBuilder.with()

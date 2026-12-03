@@ -1,3 +1,3 @@
-export { USelection } from "./selection";
+export { USelection } from "./core";
 export { useSelection } from "./use-selection";
-export type { Sel, Category } from "./types";
+export type { Sel, Category } from "./core";

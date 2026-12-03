@@ -1,11 +1,19 @@
 import { memberOf, propertyOf } from "../members";
-import type {
-  DocsCandidates,
-  Markdown,
-  Member,
-  SectionDef,
-  TypeDef,
-} from "../types";
+import type { Markdown, Member, SectionDef, TypeDef } from "../types";
+
+const PUMP_DEFINITION = `
+  | { type: "power"; power: number | null }
+  | { type: "designPointCurve"; designPoint: { flow: number; head: number } }
+  | {
+      type: "standardCurve";
+      /** 3 points: shutoff, design, max flow; left out, the current curve is converted */
+      curvePoints?: { flow: number; head: number }[];
+    }
+  | {
+      type: "curveId";
+      /** the label of a pump curve */
+      curve: string | null;
+    }`;
 
 const asset = propertyOf("Asset");
 const node = propertyOf("NodeAsset");
@@ -80,8 +88,8 @@ const RESULTS_TYPES: TypeDef[] = [
   resultsType(
     "PipeResults",
     "pipe",
-    'flow: number;\n  velocity: number;\n  headloss: number;\n  unitHeadloss: number;\n  status: "open" | "closed";',
-    '"flow" | "velocity" | "headloss" | "unitHeadloss"',
+    'flow: number;\n  velocity: number;\n  headloss: number;\n  unitHeadloss: number;\n  leakage: number;\n  status: "open" | "closed";',
+    '"flow" | "velocity" | "headloss" | "unitHeadloss" | "leakage"',
     "",
     "A pipe's simulation results at one timestep.",
     [["status", '"open" | "closed"']],
@@ -172,7 +180,7 @@ const tankResults = resultsOf(
 const pipeResults = resultsOf(
   "Pipe",
   "pipe",
-  `Values are in \`network.units[name]\`. ${FLOW_DIRECTION}`,
+  `Values are in \`network.units[name]\`, except \`leakage\`, which is in \`units.flow\`: the flow lost through the pipe's leaks, \`0\` when it has none. ${FLOW_DIRECTION}`,
   `const closed = network.pipes.filter((pipe) => pipe.results?.status === "closed");
 console.log(closed.length, "pipes closed at the selected timestep");
 const flows = network.getLink("P1").results?.series("flow") ?? [];
@@ -197,11 +205,11 @@ const valveResults = resultsOf(
 console.log(struggling.map((valve) => \`\${valve.label}: \${valve.results.statusWarning}\`));`,
 );
 
-const SECTION: SectionDef = {
+const READS: SectionDef = {
   id: "assets",
   title: "Assets",
   intro:
-    "Every asset is a read-only object of getters. A value the model has not set reads as `null`.",
+    "Every asset is an object of getters. A value the model has not set reads as `null`. Every asset also changes through `set`.",
   types: [
     {
       name: "AssetType",
@@ -242,6 +250,25 @@ const SECTION: SectionDef = {
       summary:
         "A pump's structured control from the app. Times are in seconds.",
     },
+    {
+      name: "ValveControl",
+      definition: `type ValveControl =
+  | {
+      type: "flow-modulating-valve";
+      sensorLink: LinkAsset;
+      controlNode: NodeAsset;
+      interpolate: boolean;
+      points: { flow: number; pressure: number }[];
+    }
+  | {
+      type: "level-opening";
+      tank: Tank;
+      level: { open: number; close: number };
+      continuous: boolean;
+    };`,
+      summary:
+        "A valve's structured control from the app. A PRV's is `flow-modulating-valve`: the pressure it holds at `controlNode` for the flow through `sensorLink`, with flows in `units.flow` and pressures in `units.pressure`. A PCV's is `level-opening`: it opens fully when `tank` falls below `level.open` and closes when it rises above `level.close`, keeping its state in between; with `continuous`, its opening instead follows the level, from 100 % at `level.open` down to 0 % at `level.close`. Levels are in `units.level`.",
+    },
     ...RESULTS_TYPES,
   ],
   members: [
@@ -279,6 +306,160 @@ const SECTION: SectionDef = {
       summary: "A custom attribute's value by its name, or `null`.",
       description:
         "`network.customAttributes(type)` lists the attributes defined for each type.",
+    }),
+    memberOf("Asset")({
+      name: "delete",
+      signature: "delete(): void",
+      summary: "Deletes the asset, as the app's delete action does.",
+      description:
+        "Deleting a node deletes the links connected to it. The customer points connected to a deleted junction or pipe stay in the network, disconnected; a deleted junction's demands, the controls that name a deleted asset, and the `[CONTROLS]` lines and `[RULES]` blocks that name one go with it. A node left with only inactive links becomes inactive, and one left with no links active. The asset leaves the network's lists and lookups straight away, and the change reaches the network with the other changes. Reading or changing an asset after deleting it throws, and so does deleting a link its node already took with it.",
+      examples: [
+        {
+          code: `const short = network.pipes.filter((pipe) => pipe.length < 0.5);
+for (const pipe of short) pipe.delete();
+console.log(\`Deleted \${short.length} pipes\`);`,
+        },
+      ],
+      candidate: "topology",
+    }),
+    memberOf("Network")({
+      name: "addJunction",
+      signature:
+        "addJunction(position: Position, options: { elevation: number | null; label?: string }): Junction",
+      summary:
+        "Adds a junction at a position, as drawing one in the app does, and returns it.",
+      description: [
+        "The junction takes `label` when given, and otherwise the next free label, which a given label leaves free. It has no links, demands or other attributes; set them on the junction it returns. It is not connected to anything, even on a pipe: split the pipe with it through `pipe.split(junction)`.",
+        "`elevation` is in `units.elevation`; `null` leaves it blank, as the app does when it has no elevation for the position. To use the ground elevation, look it up first with `network.elevationsAt` and pass each value as it comes back.",
+        "The junction joins the network's lists, lookups and spatial queries straight away, and the change reaches the network with the other changes.",
+      ].join(" "),
+      throws: [
+        "`TypeError` when `position` is not a `[lng, lat]` position, `options.elevation` is not a number or `null`, or `options.label` is not a valid name or a node has it already.",
+      ],
+      examples: [
+        {
+          title: "Junctions at the ground elevation",
+          code: `const positions = [[-4.2, 40.1], [-4.21, 40.1]];
+const ground = await network.elevationsAt(positions);
+const added = positions.map((position, i) => network.addJunction(position, { elevation: ground[i] }));
+console.log(added.map((j) => [j.label, j.elevation].join(": ")).join(", "));`,
+        },
+      ],
+      candidate: "topology",
+    }),
+    memberOf("Network")({
+      name: "addReservoir",
+      signature:
+        "addReservoir(position: Position, options: { elevation: number | null; label?: string; head?: number | null }): Reservoir",
+      summary:
+        "Adds a reservoir at a position, as drawing one in the app does, and returns it.",
+      description:
+        "It takes `elevation` and `label` as `network.addJunction` does. `head` is in `units.head`; left out or `null`, it is blank, as when the app draws a reservoir, and `network.validate()` reports it until it is set. The reservoir is not connected to anything; connect it with `network.addPipe` or `pipe.split`.",
+      throws: [
+        "`TypeError` when `position` is not a `[lng, lat]` position, `options` has a key it does not take, `elevation` or `head` is not a number or `null`, or `label` is not a valid name or a node has it already.",
+      ],
+      examples: [
+        {
+          code: `const source = network.addReservoir([-4.2, 40.1], { elevation: 610, head: 640, label: "SOURCE" });
+network.addPipe(source, network.getNode("J1"), { diameter: 400 });`,
+        },
+      ],
+      candidate: "topology",
+    }),
+    memberOf("Network")({
+      name: "addTank",
+      signature:
+        "addTank(position: Position, options: { elevation: number | null; label?: string; initialLevel?: number | null; minLevel?: number | null; maxLevel?: number | null; diameter?: number | null }): Tank",
+      summary:
+        "Adds a tank at a position, as drawing one in the app does, and returns it.",
+      description:
+        "It takes `elevation` and `label` as `network.addJunction` does. The levels are in `units.level` above the tank's elevation and the diameter in `units.tankDiameter`; any left out or `null` is blank, as when the app draws a tank, and `network.validate()` reports it until it is set. It does not overflow and is fully mixed. It is not connected to anything; connect it with `network.addPipe` or `pipe.split`.",
+      throws: [
+        "`TypeError` when `position` is not a `[lng, lat]` position, `options` has a key it does not take, `elevation` or a level or the diameter is not a number or `null`, or `label` is not a valid name or a node has it already.",
+      ],
+      examples: [
+        {
+          code: `const tank = network.addTank([-4.21, 40.1], { elevation: 650, initialLevel: 3, minLevel: 1, maxLevel: 6, diameter: 20 });
+console.log(tank.label, network.validate().status);`,
+        },
+      ],
+      candidate: "topology",
+    }),
+    memberOf("Network")({
+      name: "addPipe",
+      signature:
+        "addPipe(from: NodeAsset, to: NodeAsset, options?: { vertices?: Position[]; label?: string; diameter?: number | null; roughness?: number | null }): Pipe",
+      summary:
+        "Adds a pipe from one node to another, as drawing one in the app does, and returns it.",
+      description: [
+        "`vertices` are the bends between the two nodes; the line always starts and ends on the nodes, so passing the whole line, ends included, gives the same pipe. Its `length` is measured along the line.",
+        "The pipe takes `label` when given, and otherwise the next free label. `diameter` and `roughness` default to the project's pipe defaults, not the values in the app's drawing toolbar; `null` leaves them blank, and a blank roughness comes from the pipe library. Set anything else on the pipe it returns.",
+        "An inactive node at either end becomes active. The pipe joins the network's lists, lookups and spatial queries straight away, and the change reaches the network with the other changes.",
+      ].join(" "),
+      throws: [
+        "`TypeError` when `from` or `to` is not a node from the network or they are the same node, `options` has a key it does not take, `vertices` is not an array of `[lng, lat]` positions, `diameter` or `roughness` is not a number or `null`, or `label` is not a valid name or a link has it already.",
+      ],
+      examples: [
+        {
+          title: "A branch from the middle of a pipe",
+          code: `const pipe = network.getLink("P1");
+const middle = pipe.pointAt(pipe.geometryLength / 2);
+const [tee, end] = [middle, [middle[0], middle[1] + 0.001]].map((position) => network.addJunction(position, { elevation: null }));
+pipe.split(tee);
+const branch = network.addPipe(tee, end, { diameter: 100 });
+console.log(branch.label, branch.diameter, branch.roughness);`,
+        },
+      ],
+      candidate: "topology",
+    }),
+    memberOf("Network")({
+      name: "addPump",
+      signature: `addPump(from: NodeAsset, to: NodeAsset, options?: { vertices?: Position[]; label?: string; definition?:${PUMP_DEFINITION} }): Pump`,
+      summary:
+        "Adds a pump from one node to another, as drawing one in the app does, and returns it. It pumps from `from` to `to`.",
+      description: [
+        "`vertices` and `label` work as on `network.addPipe`. `definition` takes what `pump.setDefinition` takes, with the same checks. Left out, the pump has a blank design point, as when the app draws one, and `network.validate()` reports it until it is set.",
+        "The pump is on, with no speed, patterns or energy settings; set them on the pump it returns. An inactive node at either end becomes active, and the change reaches the network with the other changes.",
+      ].join(" "),
+      throws: [
+        "`TypeError` when `from` or `to` is not a node from the network or they are the same node, `options` has a key it does not take, `vertices` is not an array of `[lng, lat]` positions, `definition` is not one `pump.setDefinition` takes, or `label` is not a valid name or a link has it already.",
+      ],
+      examples: [
+        {
+          title: "A booster pump on a pipe",
+          code: `const pipe = network.getLink("P1");
+const [suction, discharge] = [0.45, 0.55].map((f) => network.addJunction(pipe.pointAt(pipe.geometryLength * f), { elevation: null }));
+const [, rest] = pipe.split(suction);
+const [middle] = rest.split(discharge);
+middle.delete();
+const pump = network.addPump(suction, discharge, { definition: { type: "designPointCurve", designPoint: { flow: 20, head: 40 } } });
+console.log(pump.label, pump.startNode.label, pump.endNode.label);`,
+        },
+      ],
+      candidate: "topology",
+    }),
+    memberOf("Network")({
+      name: "mergeNodes",
+      signature: "mergeNodes(source: NodeAsset, target: NodeAsset): NodeAsset",
+      summary:
+        "Merges two nodes into one at the target's place, as dropping a node on another in the app does, and returns the node that is kept.",
+      description: [
+        "A tank or reservoir is kept over a junction; otherwise `source` is kept. The kept node keeps its label and attributes, and takes the target's coordinates and elevation; the other node is deleted, and reading it afterwards throws.",
+        "The links of both nodes end at the kept node, and their `length` is measured again along the line, replacing a length that was set by hand.",
+        "Two junctions' demands are joined on the kept one; a junction merged into a tank or reservoir loses its demands. Customer points on the moved pipes snap to them again, and controls that name the deleted node name the kept one; the `[CONTROLS]` lines and `[RULES]` blocks that name it go, as when deleting it.",
+        "The change reaches the network with the other changes.",
+      ].join(" "),
+      throws: [
+        "`TypeError` when `source` or `target` is not a node from the network, they are the same node, or a link joins them.",
+      ],
+      examples: [
+        {
+          title: "A tank is kept over a junction",
+          code: `const kept = network.mergeNodes(network.getNode("J2"), network.getNode("T1"));
+console.log(kept.label, kept.type, kept.links.length);`,
+        },
+      ],
+      candidate: "topology",
     }),
 
     node("coordinates", "Position", "Where the node is."),
@@ -361,6 +542,39 @@ const SECTION: SectionDef = {
       signature: "pointAt(distance: number): Position",
       summary: "The point that far along the line, in the project length unit.",
     }),
+    memberOf("LinkAsset")({
+      name: "setActive",
+      signature: "setActive(isActive: boolean): void",
+      summary:
+        "Activates or deactivates the link, as the app's activate and deactivate actions do.",
+      description:
+        "Its end nodes follow: activating a link activates both of them, and deactivating one deactivates each end node left with no other active link. Nodes have no `setActive`; they change only through their links. The link and its nodes read the new state straight away, and the change reaches the network with the other changes.",
+      throws: ["`TypeError` when `isActive` is not a boolean."],
+      examples: [
+        {
+          code: `const pipe = network.getLink("P1");
+pipe.setActive(false);
+console.log(pipe.isActive, pipe.startNode.isActive);`,
+        },
+      ],
+      candidate: "topology",
+    }),
+    memberOf("LinkAsset")({
+      name: "reverse",
+      signature: "reverse(): void",
+      summary:
+        "Swaps the link's start and end nodes and reverses its line, as the app's reverse action does.",
+      description:
+        "Positive flow then runs from the new start node to the new end node, so a pump, a check-valve pipe or a valve works the other way round. A valve's flow-modulating control goes back to sensing the valve itself and holding pressure at its new end node. The link reads the new ends straight away, and the change reaches the network with the other changes.",
+      examples: [
+        {
+          code: `const pump = network.getLink("PU1");
+pump.reverse();
+console.log(pump.startNode.label, pump.endNode.label);`,
+        },
+      ],
+      candidate: "topology",
+    }),
 
     pipe(
       "diameter",
@@ -384,6 +598,16 @@ const SECTION: SectionDef = {
       "Where `appliedRoughness` came from.",
     ),
     pipe("minorLoss", "number | null", "The minor loss coefficient."),
+    pipe(
+      "leakArea",
+      "number | null",
+      "The area of leak openings, in mm² per 100 m of pipe (per 100 ft with US units). `null` or `0` is no leak.",
+    ),
+    pipe(
+      "leakExpansion",
+      "number | null",
+      "How much the leak area grows per unit of pressure head, in mm² per m of head (per ft with US units). `null` or `0` keeps it fixed.",
+    ),
     pipe("status", '"open" | "closed" | "cv"', "The initial status."),
     pipe("material", "string | null", "The pipe's material."),
     pipe("year", "number | null", "The year the pipe was installed."),
@@ -402,6 +626,33 @@ const SECTION: SectionDef = {
       "CustomerPoint[]",
       "The customer points connected to the pipe.",
     ),
+    memberOf("Pipe")({
+      name: "split",
+      signature: "split(node: NodeAsset): [Pipe, Pipe]",
+      summary:
+        "Splits the pipe with a node, moving the node to the point on the pipe nearest to it, as dropping a node on a pipe in the app does, and returns the two pipes.",
+      description: [
+        "The node keeps its label, elevation and attributes; its own links follow it to the new place. To split with a new junction, add it first with `network.addJunction`.",
+        "The pipe is replaced by two: `pipes[0]` runs from its start node to the node and keeps its label, and `pipes[1]` runs on to its end node under a new label. Both keep its attributes and active state, and their `length` is measured along the line. The split pipe is deleted, and reading it afterwards throws.",
+        "Customer points on the pipe connect to the nearer of the two, and controls that name the pipe name `pipes[0]`. The change reaches the network with the other changes.",
+      ].join(" "),
+      throws: [
+        "`TypeError` when `node` is not a node from the network.",
+        "`Error` when the node is an end of the pipe, or its nearest point on the pipe is an end; join it to that end with `network.mergeNodes` instead.",
+      ],
+      examples: [
+        {
+          title: "A tee at the middle of a pipe, at the ground elevation",
+          code: `const pipe = network.getLink("P1");
+const middle = pipe.pointAt(pipe.geometryLength / 2);
+const [ground] = await network.elevationsAt([middle]);
+const tee = network.addJunction(middle, { elevation: ground, label: "TEE" });
+const pipes = pipe.split(tee);
+console.log(tee.label, pipes.map((p) => p.label));`,
+        },
+      ],
+      candidate: "topology",
+    }),
     pipeResults,
 
     pump("status", '"on" | "off"', "The initial status."),
@@ -470,6 +721,12 @@ const SECTION: SectionDef = {
       "NodeAsset | null",
       "A PRV's remote set-point node, or `null`.",
     ),
+    valve(
+      "control",
+      "ValveControl | null",
+      "The valve's structured control from the app.",
+      "Valve controls are here, not in `network.rawControls`. A PRV takes a `flow-modulating-valve` control and a PCV a `level-opening` one; the other kinds take none.",
+    ),
     valveResults,
 
     customerPoint("uid", "number", "An internal number. Never persist it."),
@@ -500,6 +757,57 @@ const SECTION: SectionDef = {
       "Position | null",
       "The point on the pipe it connects at.",
     ),
+    memberOf("CustomerPoint")({
+      name: "connectTo",
+      signature: "connectTo(pipe: Pipe): void",
+      summary:
+        "Connects the customer point to a pipe, at the point on the pipe nearest to it, as the app's connect action does.",
+      description:
+        "Its demand goes to the nearer of the pipe's junction ends; a pipe with one junction end sends it there. A point that is already connected moves to the new pipe. The point reads the new `pipe`, `junction` and `snapPoint` straight away, and the change reaches the network with the other changes.",
+      throws: [
+        "`TypeError` when `pipe` is not a pipe from the network, or neither of its ends is a junction.",
+      ],
+      examples: [
+        {
+          code: `const point = network.getCustomerPoint("CP2");
+point.connectTo(network.getLink("P2"));
+console.log(point.pipe.label, point.junction.label, point.snapPoint);`,
+        },
+      ],
+      candidate: "topology",
+    }),
+    memberOf("CustomerPoint")({
+      name: "disconnect",
+      signature: "disconnect(): void",
+      summary:
+        "Disconnects the customer point from its pipe, as the app's disconnect action does.",
+      description:
+        "The point keeps its place and its demands, which reach no junction until it is connected again. Disconnecting a point that is not connected changes nothing. The point reads the change straight away, and the change reaches the network with the other changes.",
+      examples: [
+        {
+          code: `const point = network.getCustomerPoint("CP1");
+point.disconnect();
+console.log(point.isConnected, point.junction);`,
+        },
+      ],
+      candidate: "topology",
+    }),
+    memberOf("CustomerPoint")({
+      name: "delete",
+      signature: "delete(): void",
+      summary:
+        "Deletes the customer point and its demands, as the app's delete action does.",
+      description:
+        "The point leaves the network's lists and lookups straight away, and the change reaches the network with the other changes. Reading or changing it after deleting it throws.",
+      examples: [
+        {
+          code: `for (const point of network.customerPoints) {
+  if (!point.isConnected) point.delete();
+}`,
+        },
+      ],
+      candidate: "topology",
+    }),
     memberOf("CustomerPoint")({
       name: "getCustom",
       signature: "getCustom(name: string): string | number | null",
@@ -598,19 +906,7 @@ console.log(tank.minLevel, tank.maxLevel, tank.minVolume);`,
 
 const SET_DEFINITION: Member = memberOf("Pump")({
   name: "setDefinition",
-  signature: `setDefinition(definition:
-  | { type: "power"; power: number | null }
-  | { type: "designPointCurve"; designPoint: { flow: number; head: number } }
-  | {
-      type: "standardCurve";
-      /** 3 points: shutoff, design, max flow; left out, the current curve is converted */
-      curvePoints?: { flow: number; head: number }[];
-    }
-  | {
-      type: "curveId";
-      /** the label of a pump curve */
-      curve: string | null;
-    }
+  signature: `setDefinition(definition:${PUMP_DEFINITION}
 ): void`,
   summary:
     "Changes how the pump is defined, as the pump type selector in the app does.",
@@ -665,9 +961,9 @@ const SET_CONTROL: Member = memberOf("Pump")({
   summary:
     "Replaces the pump's control as a whole, or removes it with `null`, as the controls section in the app does.",
   description:
-    "Takes the shape `control` reads, so a script can read the control, change it and write it back. Assets are passed as the objects the network hands out. Like the app, setting a control clears `speedPattern`; removing one leaves it. Levels must lie between the tank's `minLevel` and `maxLevel` when it has them. The new control reads straight away and reaches the network with the other changes.",
+    "Takes the shape `control` reads, so a script can read the control, change it and write it back. Assets are passed as the objects the network hands out. Like the app, setting a control clears `speedPattern`; removing one leaves it. Levels should lie between the tank's `minLevel` and `maxLevel` when it has them. Times out of order, a negative setting, levels out of range, an on level not below the off level, and speeds out of range are kept and reported by network review. The new control reads straight away and reaches the network with the other changes.",
   throws: [
-    "`TypeError` when `type` is not one of the three, a field belongs to another type, an asset is not of the kind the field takes, `quantity` does not match `targetAsset`, times are out of order, or levels are out of range or the on level is not below the off level.",
+    "`TypeError` when `type` is not one of the three, a field belongs to another type, an asset is not of the kind the field takes, or `quantity` does not match `targetAsset`.",
   ],
   examples: [
     {
@@ -782,6 +1078,53 @@ valve.set({ setting: 12 });`,
   ],
 });
 
+const SET_VALVE_CONTROL: Member = memberOf("Valve")({
+  name: "setControl",
+  signature: `setControl(control:
+  | {
+      type: "flow-modulating-valve";
+      /** left out, this valve */
+      sensorLink?: LinkAsset;
+      /** left out, the end node of the valve */
+      controlNode?: NodeAsset;
+      /** left out, true: the pressure between two points follows the line between them; false, it holds the last point reached */
+      interpolate?: boolean;
+      /** at least two; flows in units.flow from 0, each higher than the one before; pressures in units.pressure, above 0 */
+      points: { flow: number; pressure: number }[];
+    }
+  | {
+      type: "level-opening";
+      tank: Tank;
+      /** levels in units.level, within minLevel and maxLevel of the tank, open below close */
+      level: { open: number; close: number };
+      /** left out, false: fully open below level.open, closed above level.close; true, the opening follows the level between the two */
+      continuous?: boolean;
+    }
+  | null
+): void`,
+  summary:
+    "Replaces a PRV's or a PCV's control as a whole, or removes it with `null`, as the controls section in the app does.",
+  description:
+    "A PRV takes `flow-modulating-valve` and a PCV `level-opening`. Takes the shape `control` reads, so a script can read the control, change it and write it back. Assets are passed as the objects the network hands out. `setting` and `targetNode` keep their values, though a continuous `level-opening` control drives the PCV's opening in the simulation instead of `setting`. Points that break the rule in `points`, levels out of the tank's range and an open level not below the close level are kept and reported by network review. The new control reads straight away and reaches the network with the other changes.",
+  throws: [
+    "`TypeError` when the valve is neither a prv nor a pcv, `type` is not the one its kind takes, a field is not one it sets, `sensorLink` is not a link, `controlNode` is not a node, or `tank` is not a tank.",
+  ],
+  examples: [
+    {
+      code: `const valve = network.getLink("V1");
+valve.setKind("prv");
+valve.setControl({ type: "flow-modulating-valve", points: [{ flow: 0, pressure: 25 }, { flow: 40, pressure: 35 }] });
+valve.setControl({ ...valve.control, controlNode: network.getNode("J1") });`,
+    },
+    {
+      code: `const inlet = network.getLink("V1");
+inlet.setKind("pcv");
+inlet.setControl({ type: "level-opening", tank: network.getNode("T1"), level: { open: 1, close: 4 } });
+inlet.setControl({ ...inlet.control, continuous: true });`,
+    },
+  ],
+});
+
 const EDITS_BEFORE = new Map<Member, Member[]>([
   [
     junctionResults,
@@ -863,6 +1206,10 @@ const EDITS_BEFORE = new Map<Member, Member[]>([
   roughness?: number | null;
   /** ${CLEARS} */
   minorLoss?: number | null;
+  /** in mm² per 100 m of pipe (100 ft with US units); ${CLEARS} */
+  leakArea?: number | null;
+  /** in mm² per m of head (ft with US units); ${CLEARS} */
+  leakExpansion?: number | null;
   status?: "open" | "closed" | "cv";
   /** ${CLEARS} */
   bulkReactionCoeff?: number | null;
@@ -921,23 +1268,22 @@ console.log(pipe.diameter, network.units.diameter, pipe.status);`,
   /** a prv only: a node from targetNodeOptions(); ${CLEARS} */
   targetNode?: NodeAsset | null;`,
         `network.getLink("V1").set({ setting: 45 });`,
-        [BY_LABEL, "The kind changes through `setKind`."],
+        [
+          BY_LABEL,
+          "The kind changes through `setKind`, the control through `setControl`.",
+        ],
       ),
       SET_KIND,
+      SET_VALVE_CONTROL,
     ],
   ],
 ]);
 
-export const sectionFor = ({ edits }: DocsCandidates): SectionDef =>
-  edits
-    ? {
-        ...SECTION,
-        intro:
-          "Every asset is an object of getters. A value the model has not set reads as `null`. Every asset also changes through `set`.",
-        members: (SECTION.members ?? []).flatMap((member) => [
-          ...(EDITS_BEFORE.get(member) ?? []),
-          member,
-          ...editsAfter(member),
-        ]),
-      }
-    : SECTION;
+export const SECTION: SectionDef = {
+  ...READS,
+  members: (READS.members ?? []).flatMap((member) => [
+    ...(EDITS_BEFORE.get(member) ?? []),
+    member,
+    ...editsAfter(member),
+  ]),
+};

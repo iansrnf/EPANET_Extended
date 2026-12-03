@@ -94,6 +94,49 @@ describe("ModelAttributesValidation panel", () => {
     });
   });
 
+  describe("level-based control checks", () => {
+    const aPumpWithMisorderedLevels = () =>
+      HydraulicModelBuilder.with()
+        .aJunction(1, { elevation: 50 })
+        .aJunction(2, { elevation: 50 })
+        .aPump(3, {
+          startNodeId: 1,
+          endNodeId: 2,
+          definitionType: "power",
+          power: 10,
+        })
+        .aTank(4, {
+          elevation: 50,
+          initialLevel: 5,
+          diameter: 100,
+          minLevel: 1,
+          maxLevel: 10,
+        })
+        .aLevelSettingControl({
+          linkId: 3,
+          tankId: 4,
+          on: { level: 6, setting: 1 },
+          off: { level: 4 },
+        })
+        .build();
+
+    it("reports them", async () => {
+      const store = setInitialState({
+        hydraulicModel: aPumpWithMisorderedLevels(),
+      });
+
+      renderPanel(store);
+
+      await waitFor(() => {
+        expect(
+          screen.getByText(
+            "Level-based control on level must be below the off level",
+          ),
+        ).toBeInTheDocument();
+      });
+    });
+  });
+
   it("selects the affected entities and opens the group detail on click", async () => {
     const hydraulicModel = HydraulicModelBuilder.with()
       .aPipe(1, { label: "P1", roughness: null, diameter: 100, length: 100 })

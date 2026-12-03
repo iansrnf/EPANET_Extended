@@ -1,0 +1,134 @@
+EPANET core maintenance — December 3, 2026
+
+Provenance
+Source: C:/Project/OTHER/EPANET2
+Reviewed source HEAD: a2080d563684be8ab3d587ab90704fa53f840d8f
+Previous reviewed source: 804d7aa0d (November 18 core update)
+Local recovery baseline: dbf5ad44e (New Look Step 3.2)
+Reviewed 154 upstream transactions, chronologically, from the prior checkpoint.
+Source working changes were README/package tooling and untracked lockfiles;
+they were not treated as hydraulic changes or copied wholesale.
+
+Recovery evidence
+Read the recovery TXT notes in Old steps 1–6 and optional1, and New Look
+steps 1–3.2. Representative screenshots were inspected, including all four
+Step 3.2 references. The latest prose supersedes older screenshots.
+
+Preserved chronology
+Old 1: Map providers, attribution, location and initial map view.
+Old 2: Signed pipe flow animation, bends, palette and camera continuity.
+Old 3: Logger live/history graphs, telemetry routing and simulation comparison.
+Old 4: GSCWD identity and project dashboard.
+Old 5: Shared Pump Definitions, head/efficiency/motor and generated curves.
+Old 6: Native GIS model builder, topology safeguards and import lifecycle.
+Optional1: True per-instance memory simulation when browser storage is absent.
+New Look 1: Floating singleton inspectors, hover/selection outlines and scaling.
+New Look 2: Shared EPS timeline, dates, report offsets and playback controls.
+New Look 3/3.1: Logger/graph workflows, full-screen/3D map and projections.
+New Look 3.2: Editable flow/pressure/headloss settings, 0.9 raster sampling,
+120 ms camera easing, pre-simulation symbology and Custom Graph timeline/PSI.
+
+Core updates adopted
+1. Pipe leakage attributes, INP import/export and solver input, result storage,
+   per-pipe and aggregate results, table columns, quick graphs and map styling.
+   Existing upstream FLAG_LEAKAGE is retained.
+2. Tank-level PCV opening controls, validation, controls editor, Lua generation,
+   simulation and LSX export warnings; Synergi float-valve parsing retains its
+   upstream flag.
+3. Topology review workers and issue grouping, stronger control/curve/pattern/
+   pipe-material/custom-attribute checks, and current pre-simulation blockers.
+4. Safer delete/split/merge and reference cleanup, node creation operations,
+   full-containment zone selection, pipe-library IO and customer-point cleanup.
+5. Current EPANET defaults, string/byte simulation inputs and leakage readers.
+   Both input paths carry the captured local timeline clock directly. Shared
+   result recording retains run timestamps, report offsets, branch ownership,
+   memory stores and previous-reader disposal.
+   Results publish to the captured scenario after asynchronous initialization;
+   stale runs release their storage and cannot overwrite a newer simulation or
+   reset another scenario's timeline. Normal runs retain the From timestamp
+   captured before checks, even when the next run's From setting changes.
+6. Public scripting contracts/docs for simulation, topology, assets, controls,
+   elevations and leakage; script simulation ownership, cancellation and
+   promotion safeguards. Existing upstream candidate flags remain in place.
+7. Sensor-file parsing, multi-file/ZIP import, timing/gap handling and calibrated
+   comparison series, shared quick graphs and sensor tables. Sensor readings
+   remain session-only and separate from GSCWD logger definitions/streams.
+8. Recent-file unreadable-handle safeguards and current converter contracts.
+   Optional InfoWorks conversion retains FLAG_INFOWORKS and provider gating.
+
+Compatibility decisions
+The user explicitly acknowledged and requested the file-format update.
+All existing migrations 1–30 remain unchanged. In particular:
+  0029_project_loggers.sql remains the local logger migration.
+  0030_pump_definitions.sql remains the local pump-definition migration.
+  ChangeSet pump-definition entity tag 16 remains unchanged.
+New migration 0031 adds nullable pipes.leak_area and pipes.leak_expansion.
+New migration 0032 marks the extended level-opening control JSON vocabulary.
+Existing controls need no rewrite. New saved files require the updated reader.
+New opens check required custom columns after migrations and reject structurally
+incompatible files instead of mistaking a matching version for matching schema.
+The custom and upstream forks have different migration histories. This is not
+a guarantee of direct cross-fork project-file compatibility.
+
+Upstream map themes/selection-path persistence, the redesigned upstream welcome
+screen, billing, trial email and analytics-only changes were excluded. Local
+symbology availability and New Look UI were preserved. The obsolete upstream
+property-availability helper was not adopted because it disables result-property
+configuration before simulation, contrary to the Step 3.2 behavior.
+
+No source project files, credentials, local environment or generated build files
+were copied. The pre-existing deletion of the local recovery TXT was preserved.
+Dependency changes are limited to hydraulic-model's zod declaration and its
+already-locked version; offline frozen installation succeeded.
+
+Provider limitations
+Optional private scripting/converter implementations are not supplied by the
+reference checkout. Public contracts and docs were synchronized; those runtime
+implementations cannot be verified here. Script simulations use owned memory
+storage without OPFS and may promote the final run to the app. The optional
+provider's programmatic series locator remains disk-only: memory runs advertise
+no fictitious disk location. startClockTime is forwarded in the public provider
+input contract; private-provider execution is unverified.
+
+Validation
+Application TypeScript check passed after the final implementation and lint.
+Workspace TypeScript checks passed for all changed libraries; the map package
+was also checked. ESLint with fixes passed on 364 changed/new code files.
+Targeted verification passed 2,243 assertions across 126 test files. The GIS
+parser suite retains 28 pre-existing skipped cases. This is targeted coverage,
+not a claim that the entire repository test suite was run.
+
+The existing-feature batch passed 515 assertions across 45 files, including
+loggers/live/history/comparison, Pump Definitions, native GIS construction,
+Custom Graph, EPS timeline, flow particles, camera and raster behavior.
+Migration/round-trip tests verify local version 30 -> 32, preservation of logger
+and pump-definition data, leakage save/undo, scenario controls, and incompatible
+column layouts. Follow-up coverage verifies asynchronous branch ownership,
+reader cleanup, script memory isolation and PSI/leakage units.
+
+Tests exposed a persistence/React import cycle. A pure public selection entry
+now serves collections and DB mappers; the existing UI selection API remains
+available. Test infrastructure resolves the installed WGSL ESM dependency and
+supplies current TanStack viewport dimensions in jsdom. Production selector
+virtualization remains enabled.
+
+Old asset-panel Quick Graph chart/time-series tests moved to their shared
+counterparts. Pipe-library IO tests moved with the implementation. The obsolete
+customer-point changeset import path was replaced by the upstream reset flow
+and its label/reset coverage. No recovery feature was removed for these moves.
+
+Production build passed: SQLite WASM copy, workspace public-asset discovery,
+Next.js compilation and static route generation completed successfully.
+The existing Next configuration skips its embedded type/lint phases; both
+were run independently and passed as recorded above. Build validation disabled
+Next telemetry and Sentry source-map uploads in the child process environment.
+The build retains existing optional sharp/global Sentry-handler and webpack
+cache warnings; no build errors remain.
+
+Maintenance artifacts
+scripts/upstream-core-baseline.json records the checkpoint and exclusions.
+scripts/audit-upstream-core.mjs compares a newer source without changing it.
+logs/upstream-core-update-2026-12-03.json contains the historical audit.
+logs/upstream-transactions-2026-12-03.txt lists the 154 reviewed transactions.
+logs/core-verified-tests.json lists the 126 verified test files and counts.
+logs/core-production-build.txt contains the successful build output.

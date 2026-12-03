@@ -8,7 +8,7 @@ Turns the `NetworkData` a converter returns into a hydraulic model. It is the co
 - A valve of unknown kind is built as a TCV with a blank setting, the same as the INP import.
 - A tank's overflow is whatever the parser stated; nothing here adds a default for it.
 - A link with neither a stated length nor a roughness is a device, not a pipe: it takes its measured length and the headloss formula's default roughness. A pipe with a stated length keeps a missing roughness blank.
-- A control is built only when the engine can express it exactly; anything else becomes an issue. Float valves are not built, because a two-state approximation is not equivalent.
+- A control is built only when the engine can express it exactly; anything else becomes an issue. A tank float control is built as a PCV level-opening control, preserving the source's continuous-regulation setting. Unsupported valve kinds, missing tank levels, nonpositive reopening drops, and closed valves produce an issue.
 - Valve schedules are built as raw controls until timed controls support valves.
 - A node's activity is derived from its links, never read from the source: it stays active while any link into it is active, or when it has no links.
 - A record's label is the source's label, never its ref: an empty one is generated, and a taken one is de-duplicated.

@@ -1,5 +1,10 @@
 import { Unit } from "@epanet-js/quantity";
-import { UnitsSpec, FormattingSpec } from "@epanet-js/project-settings";
+import {
+  UnitsSpec,
+  FormattingSpec,
+  getDecimals,
+  getLeakageUnits,
+} from "@epanet-js/project-settings";
 import type { ResultsReader } from "@epanet-js/simulation";
 import type { SimulationSettings } from "src/simulation/simulation-settings";
 import type { RoughnessInferrer } from "@epanet-js/hydraulic-model";
@@ -50,6 +55,7 @@ import {
 type SectionDeprecated =
   | "activeTopology"
   | "modelAttributes"
+  | "leakage"
   | "quality"
   | "energy"
   | "simulationResults"
@@ -400,6 +406,7 @@ const buildJunctionSectionsDeprecated = (
       "elevation",
       "emitterCoefficient",
     ]),
+    leakage: [],
     quality: getStatsForPropertiesDeprecated(statsMap, [
       "initialQuality",
       "chemicalSourceType",
@@ -500,6 +507,27 @@ const appendPipeStatsDeprecated = (
     formatting,
     id,
   );
+  const leakageUnits = getLeakageUnits(units);
+  updateQuantityStatsDeprecated(
+    statsMap,
+    "leakArea",
+    pipe.leakArea ?? 0,
+    units,
+    formatting,
+    id,
+    {
+      unit: leakageUnits.leakArea,
+    },
+  );
+  updateQuantityStatsDeprecated(
+    statsMap,
+    "leakExpansion",
+    pipe.leakExpansion ?? 0,
+    units,
+    formatting,
+    id,
+    { unit: leakageUnits.leakExpansion },
+  );
   updateQuantityStatsDeprecated(
     statsMap,
     "bulkReactionCoeff",
@@ -598,6 +626,17 @@ const appendPipeStatsDeprecated = (
       id,
     );
   }
+  if (pipeSim) {
+    updateQuantityStatsDeprecated(
+      statsMap,
+      "leakage",
+      pipeSim.leakage ?? 0,
+      units,
+      formatting,
+      id,
+      { unit: units.flow, decimals: getDecimals(formatting, "flow") },
+    );
+  }
   if (status !== null) {
     const statusLabel = "pipe." + status;
     updateCategoryStatsDeprecated(statsMap, "pipeStatus", statusLabel, id);
@@ -651,6 +690,10 @@ const buildPipeSectionsDeprecated = (
       "material",
       "year",
     ]),
+    leakage: getStatsForPropertiesDeprecated(statsMap, [
+      "leakArea",
+      "leakExpansion",
+    ]),
     quality: getStatsForPropertiesDeprecated(statsMap, [
       "bulkReactionCoeff",
       "wallReactionCoeff",
@@ -666,6 +709,7 @@ const buildPipeSectionsDeprecated = (
       "velocity",
       "unitHeadloss",
       "headloss",
+      "leakage",
       "pipeStatus",
       "waterAge",
       "waterTrace",
@@ -904,8 +948,7 @@ const buildPumpSectionsDeprecated = (
 ): AssetPropertySectionsDeprecated => {
   // Remove pumpName row if no pumps have named curves
   const pumpNameStats = statsMap.get("pumpName") as
-    | LiteralCategoryStatsDeprecated
-    | undefined;
+    LiteralCategoryStatsDeprecated | undefined;
   if (
     pumpNameStats &&
     pumpNameStats.values.size === 0 &&
@@ -940,6 +983,7 @@ const buildPumpSectionsDeprecated = (
       "speed",
       "speedPattern",
     ]),
+    leakage: [],
     quality: [],
     energy: getStatsForPropertiesDeprecated(statsMap, [
       "efficiencyCurve",
@@ -1107,6 +1151,7 @@ const buildValveSectionsDeprecated = (
       "diameter",
       "minorLoss",
     ]),
+    leakage: [],
     quality: [],
     energy: [],
     demands: [],
@@ -1282,6 +1327,7 @@ const buildReservoirSectionsDeprecated = (
       "head",
       "headPattern",
     ]),
+    leakage: [],
     quality: getStatsForPropertiesDeprecated(statsMap, [
       "initialQuality",
       "chemicalSourceType",
@@ -1586,8 +1632,7 @@ const buildTankSectionsDeprecated = (
 ): AssetPropertySectionsDeprecated => {
   // Remove volumeCurve row if no tanks actually have curves
   const curveStats = statsMap.get("volumeCurve") as
-    | LiteralCategoryStatsDeprecated
-    | undefined;
+    LiteralCategoryStatsDeprecated | undefined;
   if (curveStats && curveStats.values.size === 0 && !!curveStats.emptyBucket) {
     statsMap.delete("volumeCurve");
   }
@@ -1605,6 +1650,7 @@ const buildTankSectionsDeprecated = (
       "minVolume",
       "canOverflow",
     ]),
+    leakage: [],
     quality: getStatsForPropertiesDeprecated(statsMap, [
       "initialQuality",
       "mixingModel",

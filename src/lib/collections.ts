@@ -1,7 +1,7 @@
 import { nanoid } from "nanoid";
 import type { HydraulicModel } from "src/hydraulic-model";
-import { USelection } from "src/selection";
-import type { Sel } from "src/selection";
+import { USelection } from "src/selection/core";
+import type { Sel } from "src/selection/core";
 import type { BBox, IWrappedFeature } from "src/types";
 
 export type CollectionKind = "selectionSets" | "bookmarks";

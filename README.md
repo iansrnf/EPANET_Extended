@@ -30,9 +30,9 @@ See [LICENSE](LICENSE) for the upstream license terms.
 
 ## Upstream core maintenance
 
-See the [November 18, 2026 core update report](UPSTREAM_CORE_UPDATE_2026-11-18.md) for the full change explanation, preserved GSCWD features, compatibility decisions, and validation results.
+The [December 3, 2026 core update report](UPSTREAM_CORE_UPDATE_2026-12-03.txt) records the reviewed upstream changes, preserved recovery features, project-format decisions, and validation results. The source checkpoint is `a2080d563`, following the previous review at `804d7aa0d`.
 
-The November 18, 2026 core update was reviewed against `C:/Project/OTHER/EPANET2` at commit `804d7aa0d`. It brings in hydraulic controls and simulation fixes, tracing, customer-point and GIS imports, model validation, map recovery, and project integrity reporting. The GSCWD map providers, pipe flow animation, loggers and graphs, dashboard, pump definitions, native GIS builder, and browser-storage fallback remain in place.
+This update adds pipe leakage, tank-level PCV controls, topology and model validation, safer model operations, import fixes, scripting contracts, and sensor comparison graphs. The GSCWD providers, flow animation, loggers, pump definitions, native GIS builder, memory simulation fallback, and New Look Step 3.2 controls remain in place. Existing upstream feature flags are retained; leakage uses `FLAG_LEAKAGE`, optional InfoWorks conversion uses `FLAG_INFOWORKS`, and candidate topology scripting uses `FLAG_SCRIPTING_TOPOLOGY`.
 
 Run a read-only comparison against a newer source checkout with:
 
@@ -40,9 +40,11 @@ Run a read-only comparison against a newer source checkout with:
 node scripts/audit-upstream-core.mjs C:/Project/OTHER/EPANET2
 ```
 
-The report in `logs/upstream-core-audit.json` records source commits, source working changes, differing files, and destination-only files. Differences require review: many represent GSCWD features or upstream features outside this core update. The script maps the source's `apps/app/src/` into this repository's `src/`; workspace libraries retain their paths.
+The report in `logs/upstream-core-audit.json` records commits and changed paths since the checkpoint in `scripts/upstream-core-baseline.json`, source working changes, differing files, and destination-only files. Differences require review: many represent GSCWD features or excluded upstream features. The script maps upstream `apps/app/src/` to this repository's `src/`; workspace libraries retain their paths. To audit a particular historical interval, append a report path and baseline commit after the source path.
 
-Customer-point changeset import and Synergi flow-modulating valve parsing retain their upstream flags, `FLAG_CP_IMPORT_CHANGESET` and `FLAG_SYNERGI_FLOW_MODULATING_VALVES`. Upstream map-theme persistence and automatic selection-set path migration are deferred: their migration numbers 29 and 30 are already used here for loggers and pump definitions. Existing migration files must remain unchanged; any future adoption needs new migration numbers and compatibility tests. Project files produced by the newer upstream schema have not been verified as compatible with this custom schema. Billing, sensor imports, and AI assistant changes are outside this update.
+Local project format 32 appends nullable leakage columns at migration 31 and a level-control vocabulary marker at migration 32. Existing local projects migrate forward; files saved by the updated app require its newer reader. Migrations 1–30, including loggers and pump definitions, remain immutable. Upstream map-theme persistence and automatic selection-set path migration remain deferred because upstream uses slots 29 and 30 differently. Direct compatibility with upstream project files is not guaranteed. Billing, trial emails, upstream welcome designs, and analytics-only upgrades are excluded.
+
+Optional private scripting and converter implementations are absent from the reference checkout. Their public contracts and documentation are synchronized, but availability still depends on the registered provider. Script simulations retain the memory fallback and timeline clock; the optional provider's results-series locator still supports disk-backed runs only.
 
 The updated regression coverage replaces obsolete assertions that FMV pressures must increase monotonically and that INP generation automatically reverses remote flow targets. Explicit pump-direction and backfeed validation now covers those cases. The customer-point import opener tests moved into their own suite when the open and apply commands were separated. Two obsolete asset-panel wiring tests for the inline pump-power field and old pump-type selector were removed; dedicated pump-definition editor, persistence, and simulation suites cover their replacement.
 

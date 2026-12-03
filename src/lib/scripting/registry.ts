@@ -5,9 +5,10 @@ import type {
   ModelFactories,
   PatternId,
 } from "@epanet-js/hydraulic-model";
+import type { DocsCandidate } from "@epanet-js/scripting-docs";
 import type { UnitsSpec } from "@epanet-js/project-settings";
 import type { Projection } from "@epanet-js/projections";
-import type { SimulationSettings } from "@epanet-js/simulation";
+import type { SimulationInp, SimulationSettings } from "@epanet-js/simulation";
 import type { HydraulicModel } from "src/hydraulic-model";
 
 export type ScriptConsoleLevel = "log" | "warn" | "error";
@@ -102,25 +103,34 @@ export type ScriptSimulationSettings = {
 };
 
 export type ScriptSimulationStatus =
-  | "success"
-  | "warning"
-  | "failure"
-  | "stopped";
+  "success" | "warning" | "failure" | "stopped";
 
-export type ScriptGated<T> = { isOn: false } | { isOn: true; value: T };
+export type ScriptResultsLocation = {
+  appId: string;
+  scenarioKey: string;
+  runId: string;
+};
+
+export type ScriptSimulationRun = {
+  runId: string;
+  status: ScriptSimulationStatus;
+  report: string;
+  location: ScriptResultsLocation | null;
+};
 
 export type ScriptLastResults = {
   status: ScriptSimulationStatus;
   report: string;
   isStale: boolean;
   currentStep: number;
-  location: { appId: string; scenarioKey: string; runId: string } | null;
+  location: ScriptResultsLocation | null;
 };
 
 export type ScriptRunOutcome =
   | {
       status: "success";
       edits: Uint8Array | null;
+      currentRunId: string | null;
       selection: ScriptTargets | null;
       zoomTo:
         | ((
@@ -162,11 +172,22 @@ export type Scripting = {
     viewport: ScriptViewport | null;
     project: ScriptProject;
     simulation: ScriptSimulationSettings;
-    inp: { simulationSettings: SimulationSettings; projection: Projection };
-    lastResults: ScriptGated<ScriptLastResults | null>;
-    isEditsOn: boolean;
+    inp: {
+      simulationSettings: SimulationSettings;
+      projection: Projection;
+      isInpBufferOn: boolean;
+      startClockTime?: number;
+    };
+    lastResults: ScriptLastResults | null;
     hasScenarios: boolean;
     isDeleteZoneOn: boolean;
+    candidate: DocsCandidate | null;
+    editsBlockedReason: string | null;
+    pipeDefaults: { diameter: number | null; roughness: number | null };
+    simulate: (inp: SimulationInp) => Promise<ScriptSimulationRun>;
+    fetchElevations: (
+      positions: [number, number][],
+    ) => Promise<(number | null)[]>;
     onEvent: (event: ScriptEvent) => void;
   }) => ScriptRunHandle;
   exampleScripts: ExampleScript[];

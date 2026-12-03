@@ -10,6 +10,7 @@ import {
   runBlockingChecks,
   unsuppliedSubNetworks,
 } from "src/lib/network-review";
+import { listTopologyIssues } from "@epanet-js/network-review";
 import { countValidationIssues } from "src/lib/model-attributes-validation";
 
 export type CachedCheckType = keyof ReviewResults;
@@ -73,6 +74,10 @@ export const useReviewChecks = () => {
     CheckType.connectivityTrace,
   );
 
+  const { read: readTopology, write: writeTopology } = useCachedCheck(
+    CheckType.topologyChecks,
+  );
+
   const cache = useCallback(
     (result: BlockingCheckResult, modelVersion: string) => {
       switch (result.check) {
@@ -86,9 +91,11 @@ export const useReviewChecks = () => {
             result.issueCount,
             modelVersion,
           );
+        case CheckType.topologyChecks:
+          return writeTopology(result.items, result.issueCount, modelVersion);
       }
     },
-    [writeAttributes, writeOrphans, writeConnectivity],
+    [writeAttributes, writeOrphans, writeConnectivity, writeTopology],
   );
 
   const run = useAtomCallback(
@@ -147,9 +154,19 @@ export const useReviewChecks = () => {
                 issueCount: unsuppliedSubNetworks(items).length,
               };
         }
+        case CheckType.topologyChecks: {
+          const items = readTopology();
+          return items === null
+            ? null
+            : {
+                check,
+                items,
+                issueCount: listTopologyIssues(items).length,
+              };
+        }
       }
     },
-    [readAttributes, readOrphans, readConnectivity],
+    [readAttributes, readOrphans, readConnectivity, readTopology],
   );
 
   // Runs only what the cache cannot answer, so a review already done in the

@@ -1,5 +1,5 @@
 import { convertTo, type Unit } from "@epanet-js/quantity";
-import type { UnitsSpec } from "@epanet-js/project-settings";
+import { getPropertyUnit, type UnitsSpec } from "@epanet-js/project-settings";
 
 const psiProperties = {
   pressurePsi: "pressure",
@@ -39,5 +39,5 @@ export const pressureToPsiFactor = (sourceUnit: Unit): number => {
 export const symbologyUnitFor = (property: string, units: UnitsSpec): Unit => {
   if (isPsiPressureProperty(property)) return "psi";
   if (pressurePropertyFor(property)) return units.pressure;
-  return units[property as keyof UnitsSpec] ?? null;
+  return getPropertyUnit(property, units);
 };

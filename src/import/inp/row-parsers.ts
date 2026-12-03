@@ -43,7 +43,7 @@ const epanetDefaultOptions = {
   UNBALANCED: "STOP",
   "SPECIFIC GRAVITY": 1.0,
   VISCOSITY: 1.0,
-  TRIALS: 40,
+  TRIALS: 200,
   PATTERN: "1",
   "DEMAND MULTIPLIER": 1.0,
   "DEMAND MODEL": "DDA",
@@ -183,6 +183,22 @@ export const parseEmitter: RowParser = ({ trimmedRow, inpData }) => {
   const value = parseFloat(coefficient);
   if (!isNaN(value) && value !== 0) {
     inpData.emitters.set(id, value);
+  }
+};
+
+export const parseLeakage: RowParser = (params) => {
+  if (!params.options?.leakage) return unsupported(params);
+
+  const [id, area, expansion] = readValues(params.trimmedRow);
+  if (!id) return;
+  const leakArea = parseFloat(area);
+  const leakExpansion = parseFloat(expansion);
+  const data: { area?: number; expansion?: number } = {};
+  if (!isNaN(leakArea) && leakArea !== 0) data.area = leakArea;
+  if (!isNaN(leakExpansion) && leakExpansion !== 0)
+    data.expansion = leakExpansion;
+  if (data.area !== undefined || data.expansion !== undefined) {
+    params.inpData.leakage.set(id, data);
   }
 };
 

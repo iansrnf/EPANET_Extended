@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { TooltipProvider } from "@epanet-js/ui-kit";
 import { HydraulicModelBuilder } from "@epanet-js/hydraulic-model-testing";
@@ -9,11 +9,7 @@ import {
 } from "@epanet-js/hydraulic-model-operations";
 import type { HydraulicModel, Pipe } from "@epanet-js/hydraulic-model";
 import { AuthMockProvider } from "src/__helpers__/auth-mock";
-import {
-  stubFeatureOff,
-  stubFeatureOn,
-  stubFeaturesOn,
-} from "src/__helpers__/feature-flags";
+import { stubFeaturesOn } from "src/__helpers__/feature-flags";
 import { setInitialState } from "src/__helpers__/state";
 import { CommandContainer } from "src/commands/__helpers__/command-container";
 import {
@@ -24,17 +20,19 @@ import { registerScripting, type ScriptRunOutcome } from "src/lib/scripting";
 import { Store } from "src/state";
 import { stagingModelDerivedAtom } from "src/state/derived-branch-state";
 import { selectionAtom } from "src/state/selection";
+import { worktreeAtom } from "src/state/scenarios";
+import { dialogAtom } from "src/state/dialog";
 import { USelection } from "src/selection";
 import { modelFactoriesAtom } from "src/state/model-factories";
 import { userScriptsAtom, type UserScript } from "src/state/scripts";
 import { ScriptsPanel } from "./scripts-panel";
-import { notify } from "src/components/notifications";
 import { captureError, captureWarning } from "src/infra/error-tracking";
-import {
-  registerScriptAssistant,
-  type ScriptAssistantFailure,
-  type ScriptAssistantRequest,
-  type WrittenScript,
+import type {
+  ScriptAssistant,
+  ScriptAssistantFailure,
+  ScriptAssistantRequest,
+  ScriptSyntaxError,
+  WrittenScript,
 } from "src/lib/script-assistant";
 
 vi.mock("src/hooks/use-auth", async () => {
@@ -44,21 +42,30 @@ vi.mock("src/hooks/use-auth", async () => {
   return { useAuth: useAuthMock };
 });
 
+const assistantRef: { current: ScriptAssistant | null } = { current: null };
+
+vi.mock("src/lib/script-assistant", async () => ({
+  ...(await vi.importActual<typeof import("src/lib/script-assistant")>(
+    "src/lib/script-assistant",
+  )),
+  getScriptAssistant: () => assistantRef.current,
+}));
+
 const writes: {
   request: ScriptAssistantRequest;
   signal: AbortSignal;
   token: string | null;
-  resolve: (written: WrittenScript) => void;
-  fail: (reason: ScriptAssistantFailure, detail: string) => void;
+  resolve: (
+    written: WrittenScript,
+    syntaxError?: ScriptSyntaxError | null,
+  ) => void;
+  fail: (
+    reason: ScriptAssistantFailure,
+    detail: string,
+    httpStatus: number,
+  ) => void;
   reject: (error: Error) => void;
 }[] = [];
-
-vi.mock("src/components/notifications", async () => ({
-  ...(await vi.importActual<typeof import("src/components/notifications")>(
-    "src/components/notifications",
-  )),
-  notify: vi.fn(),
-}));
 
 vi.mock("src/infra/error-tracking", async () => ({
   ...(await vi.importActual<typeof import("src/infra/error-tracking")>(
@@ -169,30 +176,34 @@ describe("ScriptsPanel", () => {
 
   describe("with the scripting assistant", () => {
     beforeEach(() => {
-      stubFeatureOn("FLAG_SCRIPTING_ASSISTANT");
       writes.length = 0;
-      vi.mocked(notify).mockClear();
       vi.mocked(captureError).mockClear();
       vi.mocked(captureWarning).mockClear();
-      registerScriptAssistant({
+      assistantRef.current = {
         writeScript: (request, { signal, token }) =>
           new Promise((resolve, reject) => {
             writes.push({
               request,
               signal,
               token,
-              resolve: (script) => resolve({ status: "written", script }),
-              fail: (reason, detail) =>
-                resolve({ status: "failed", reason, detail }),
+              resolve: (script, syntaxError = null) =>
+                resolve({
+                  status: "written",
+                  script,
+                  syntaxError,
+                  repaired: false,
+                }),
+              fail: (reason, detail, httpStatus) =>
+                resolve({ status: "failed", reason, detail, httpStatus }),
               reject,
             });
             signal.addEventListener("abort", () => reject(signal.reason));
           }),
-      });
+      };
     });
 
     afterEach(() => {
-      stubFeatureOff("FLAG_SCRIPTING_ASSISTANT");
+      assistantRef.current = null;
     });
 
     it("asks for a description before opening the editor", async () => {
@@ -204,13 +215,15 @@ describe("ScriptsPanel", () => {
 
       await user.click(screen.getByRole("button", { name: /new/i }));
 
-      expect(screen.getByText("Describe the script you want")).toBeVisible();
-      expect(screen.getByRole("button", { name: "Send" })).toBeDisabled();
+      expect(screen.getByText("What should the script do?")).toBeVisible();
+      expect(screen.getByRole("button", { name: "Create" })).toBeDisabled();
       await user.type(
-        screen.getByRole("textbox", { name: "Describe the script you want" }),
+        screen.getByRole("textbox", {
+          name: "What should the script do?",
+        }),
         "Select small pipes",
       );
-      expect(screen.getByRole("button", { name: "Send" })).toBeEnabled();
+      expect(screen.getByRole("button", { name: "Create" })).toBeEnabled();
 
       await user.click(
         screen.getByRole("button", { name: "Write script myself" }),
@@ -219,6 +232,159 @@ describe("ScriptsPanel", () => {
       expect(
         screen.getByRole("textbox", { name: "Value for: Script name" }),
       ).toHaveFocus();
+    });
+
+    it("lists what the AI can see with the current scope checked", async () => {
+      const user = userEvent.setup();
+      const store = setInitialState({
+        hydraulicModel: HydraulicModelBuilder.with().build(),
+      });
+      renderPanel(store);
+
+      await user.click(screen.getByRole("button", { name: /new/i }));
+      await user.click(
+        screen.getByRole("button", {
+          name: "What the assistant can see: Script only",
+        }),
+      );
+
+      expect(
+        screen.getByRole("dialog", { name: "What the assistant can see" }),
+      ).toBeVisible();
+      expect(
+        screen.getByRole("option", { name: /Script only/ }),
+      ).toHaveAttribute("aria-selected", "true");
+      expect(
+        screen.getByRole("option", { name: /Script only/ }),
+      ).toHaveTextContent("Shares your request and this script.");
+      expect(
+        screen.getByRole("option", { name: /Script and full network/ }),
+      ).toHaveAttribute("aria-disabled", "true");
+    });
+
+    it("starts the assistant collapsed on a script written by hand", async () => {
+      const user = userEvent.setup();
+      const store = setInitialState({
+        hydraulicModel: HydraulicModelBuilder.with().build(),
+      });
+      renderPanel(store);
+
+      await user.click(screen.getByRole("button", { name: /new/i }));
+      await user.click(
+        screen.getByRole("button", { name: "Write script myself" }),
+      );
+
+      expect(
+        screen.queryByRole("textbox", { name: "Describe a change" }),
+      ).not.toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Run" })).toBeEnabled();
+
+      await user.click(
+        screen.getByRole("button", { name: "Scripting assistant" }),
+      );
+
+      expect(
+        screen.getByRole("textbox", { name: "Describe a change" }),
+      ).toBeVisible();
+    });
+
+    it("opens a script with the assistant as it was last left", async () => {
+      const user = userEvent.setup();
+      const store = setInitialState({
+        hydraulicModel: HydraulicModelBuilder.with().build(),
+      });
+      store.set(userScriptsAtom, [
+        { id: "1", name: "Saved", source: "", apiVersion: 1, updatedAt: 0 },
+      ]);
+      renderPanel(store);
+      const openSaved = async () => {
+        await user.click(
+          screen.getByRole("button", { name: "More actions for Saved" }),
+        );
+        await user.click(screen.getByRole("menuitem", { name: "Edit" }));
+      };
+
+      await openSaved();
+      expect(
+        screen.getByRole("textbox", { name: "Describe a change" }),
+      ).toBeVisible();
+
+      await user.click(
+        screen.getByRole("button", { name: "Scripting assistant" }),
+      );
+      await user.click(screen.getByRole("button", { name: "Back" }));
+      await openSaved();
+
+      expect(
+        screen.queryByRole("textbox", { name: "Describe a change" }),
+      ).not.toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Run" })).toBeEnabled();
+    });
+
+    describe("during a trial", () => {
+      beforeEach(() => {
+        permissionsRef.current = resolvePermissions("free", true, false, false);
+      });
+
+      it("offers an upgrade instead of the assistant when creating a script", async () => {
+        const user = userEvent.setup();
+        const store = setInitialState({
+          hydraulicModel: HydraulicModelBuilder.with().build(),
+        });
+        renderPanel(store);
+
+        await user.click(screen.getByRole("button", { name: /new/i }));
+
+        expect(
+          screen.queryByRole("textbox", { name: "What should the script do?" }),
+        ).not.toBeInTheDocument();
+        expect(
+          screen.getByText("Write scripts faster with the assistant"),
+        ).toBeVisible();
+        expect(
+          screen.getByText(
+            "“Select every pipe at or below 100 mm and export them as CSV”",
+          ),
+        ).toBeVisible();
+
+        await user.click(screen.getByRole("button", { name: "Upgrade" }));
+        expect(startUpgrade).toHaveBeenLastCalledWith("scriptAssistant");
+
+        await user.click(
+          screen.getByRole("button", { name: "Write script myself" }),
+        );
+        expect(
+          screen.getByRole("textbox", { name: "Value for: Script name" }),
+        ).toHaveFocus();
+      });
+
+      it("offers an upgrade inside the editor's assistant section", async () => {
+        const user = userEvent.setup();
+        const store = setInitialState({
+          hydraulicModel: HydraulicModelBuilder.with().build(),
+        });
+        store.set(userScriptsAtom, [
+          { id: "1", name: "Saved", source: "", apiVersion: 1, updatedAt: 0 },
+        ]);
+        renderPanel(store);
+
+        await user.click(
+          screen.getByRole("button", { name: "More actions for Saved" }),
+        );
+        await user.click(screen.getByRole("menuitem", { name: "Edit" }));
+
+        expect(
+          screen.getByRole("button", {
+            name: "Paid feature: Scripting assistant",
+          }),
+        ).toBeVisible();
+        expect(
+          screen.queryByRole("textbox", { name: "Describe a change" }),
+        ).not.toBeInTheDocument();
+
+        await user.click(screen.getByRole("button", { name: "Upgrade" }));
+        expect(startUpgrade).toHaveBeenLastCalledWith("scriptAssistant");
+      });
     });
 
     describe("while the assistant writes", () => {
@@ -232,17 +398,18 @@ describe("ScriptsPanel", () => {
         await user.click(screen.getByRole("button", { name: /new/i }));
         await user.type(
           screen.getByRole("textbox", {
-            name: "Describe the script you want",
+            name: "What should the script do?",
           }),
           "Select small pipes",
         );
-        await user.click(screen.getByRole("button", { name: "Send" }));
+        await user.click(screen.getByRole("button", { name: "Create" }));
 
         expect(writes[0].request).toEqual({
           prompt: "Select small pipes",
           source: "",
           scope: "script",
-          docsVariant: "official",
+          docsCandidate: null,
+          locale: "en",
         });
         expect(writes[0].token).toEqual("session-token");
         expect(screen.getByText("Writing script…")).toBeVisible();
@@ -273,13 +440,14 @@ describe("ScriptsPanel", () => {
           screen.getByRole("textbox", { name: "Describe a change" }),
           "Also export a CSV",
         );
-        await user.click(screen.getByRole("button", { name: "Send" }));
+        await user.click(screen.getByRole("button", { name: "Update" }));
 
         expect(writes[1].request).toEqual({
           prompt: "Also export a CSV",
           source: "selectSmallPipes();",
           scope: "script",
-          docsVariant: "official",
+          docsCandidate: null,
+          locale: "en",
         });
         expect(screen.getByText("Updating script…")).toBeVisible();
         expect(screen.getByRole("button", { name: "Run" })).toBeDisabled();
@@ -309,41 +477,104 @@ describe("ScriptsPanel", () => {
         await user.click(screen.getByRole("button", { name: /new/i }));
         await user.type(
           screen.getByRole("textbox", {
-            name: "Describe the script you want",
+            name: "What should the script do?",
           }),
           "Select small pipes",
         );
-        await user.click(screen.getByRole("button", { name: "Send" }));
+        await user.click(screen.getByRole("button", { name: "Create" }));
       };
 
-      it("asks for the edits docs when the user has script edits", async () => {
-        stubFeaturesOn(["FLAG_SCRIPTING_ASSISTANT", "FLAG_SCRIPT_EDITS"]);
-
+      it("names a script the assistant left unnamed", async () => {
         await sendDescription();
 
-        expect(writes[0].request.docsVariant).toEqual("editsCandidate");
+        writes[0].resolve({ source: "run();", name: null });
+
+        expect(
+          await screen.findByRole("textbox", {
+            name: "Value for: Script name",
+          }),
+        ).toHaveValue("Untitled script");
+      });
+
+      it("warns of a syntax error left in the script until it is edited", async () => {
+        const user = userEvent.setup();
+        await sendDescription();
+
+        writes[0].resolve(
+          { source: "run(;", name: "Broken" },
+          { message: "Unexpected token", line: 1, column: 5 },
+        );
+
+        expect(
+          await screen.findByText("This script has a syntax error"),
+        ).toBeVisible();
+        expect(
+          screen.getByText(
+            "Line 1, column 5. Describe the fix, or edit the script.",
+          ),
+        ).toBeVisible();
+
+        await user.type(screen.getByRole("textbox", { name: "Source" }), ")");
+
+        expect(
+          screen.queryByText("This script has a syntax error"),
+        ).not.toBeInTheDocument();
+      });
+
+      describe("as time passes", () => {
+        beforeEach(() => {
+          vi.useFakeTimers({ shouldAdvanceTime: true });
+        });
+
+        afterEach(() => {
+          vi.useRealTimers();
+        });
+
+        const wait = (ms: number) =>
+          act(() => {
+            vi.advanceTimersByTime(ms);
+          });
+
+        it("says what it is doing while it writes and updates", async () => {
+          await sendDescription();
+
+          expect(screen.getByText("Writing script…")).toBeVisible();
+          wait(3_000);
+          expect(screen.getByText("Reading request…")).toBeVisible();
+          wait(77_000);
+          expect(screen.getByText("Almost done…")).toBeVisible();
+
+          writes[0].resolve({ source: "selectSmallPipes();", name: "Pipes" });
+          const user = userEvent.setup({
+            advanceTimers: vi.advanceTimersByTime,
+          });
+          await user.type(
+            await screen.findByRole("textbox", { name: "Describe a change" }),
+            "Also export a CSV",
+          );
+          await user.click(screen.getByRole("button", { name: "Update" }));
+
+          expect(screen.getByText("Updating script…")).toBeVisible();
+          wait(3_000);
+          expect(screen.getByText("Reading script…")).toBeVisible();
+        });
       });
 
       it("says why it failed and hands the description back", async () => {
         await sendDescription();
 
-        writes[0].fail("limitReached", "402 limitReached");
+        writes[0].fail("limitReached", "402 limitReached", 402);
 
-        await waitFor(() =>
-          expect(notify).toHaveBeenCalledWith(
-            expect.objectContaining({
-              variant: "error",
-              title: "You've used all your assistant credit",
-            }),
-          ),
-        );
+        expect(
+          await screen.findByText("You've used all your assistant credit"),
+        ).toBeVisible();
         expect(captureWarning).toHaveBeenCalledWith(
           "The script assistant refused: 402 limitReached",
         );
         expect(captureError).not.toHaveBeenCalled();
         expect(
           await screen.findByRole("textbox", {
-            name: "Describe the script you want",
+            name: "What should the script do?",
           }),
         ).toHaveValue("Select small pipes");
         expect(
@@ -351,18 +582,32 @@ describe("ScriptsPanel", () => {
         ).not.toBeInTheDocument();
       });
 
-      it("reports an unavailable router as an error", async () => {
+      it("reports an unavailable router as a warning", async () => {
         await sendDescription();
 
-        writes[0].fail("unavailable", "502 unavailable");
+        writes[0].fail("unavailable", "502 unavailable", 502);
 
-        await waitFor(() =>
-          expect(notify).toHaveBeenCalledWith(
-            expect.objectContaining({ title: "We couldn't write the script" }),
-          ),
+        expect(
+          await screen.findByText("We couldn't write the script"),
+        ).toBeVisible();
+        expect(captureWarning).toHaveBeenCalledWith(
+          "The script assistant is unavailable",
+          undefined,
+          { response: { status: 502, detail: "502 unavailable" } },
         );
+        expect(captureError).not.toHaveBeenCalled();
+      });
+
+      it("reports a request the router cannot read as an error", async () => {
+        await sendDescription();
+
+        writes[0].fail("unavailable", "400 invalidRequest", 400);
+
+        expect(
+          await screen.findByText("We couldn't write the script"),
+        ).toBeVisible();
         expect(captureError).toHaveBeenCalledWith(
-          new Error("The script assistant failed: 502 unavailable"),
+          new Error("The script assistant failed: 400 invalidRequest"),
         );
         expect(captureWarning).not.toHaveBeenCalled();
       });
@@ -373,12 +618,14 @@ describe("ScriptsPanel", () => {
 
         writes[0].reject(error);
 
-        await waitFor(() =>
-          expect(notify).toHaveBeenCalledWith(
-            expect.objectContaining({ title: "We couldn't write the script" }),
-          ),
+        expect(
+          await screen.findByText("We couldn't write the script"),
+        ).toBeVisible();
+        expect(captureWarning).toHaveBeenCalledWith(
+          "The script assistant could not be reached",
+          error,
         );
-        expect(captureError).toHaveBeenCalledWith(error);
+        expect(captureError).not.toHaveBeenCalled();
       });
 
       it("stays quiet when the user stops it", async () => {
@@ -388,8 +635,42 @@ describe("ScriptsPanel", () => {
         await user.click(screen.getByRole("button", { name: "Stop" }));
 
         expect(writes[0].signal.aborted).toBe(true);
-        expect(notify).not.toHaveBeenCalled();
+        expect(
+          screen.queryByText("We couldn't write the script"),
+        ).not.toBeInTheDocument();
         expect(captureError).not.toHaveBeenCalled();
+      });
+
+      it("says the answer was too long next to the change it was asked for", async () => {
+        const user = userEvent.setup();
+        await sendDescription();
+        writes[0].resolve({
+          source: "selectSmallPipes();",
+          name: "Small pipes",
+        });
+        await user.type(
+          await screen.findByRole("textbox", { name: "Describe a change" }),
+          "Rewrite everything",
+        );
+        await user.click(screen.getByRole("button", { name: "Update" }));
+
+        writes[1].fail("answerTooLong", "502 answerTooLong", 502);
+
+        expect(
+          await screen.findByText("The answer was too long"),
+        ).toBeVisible();
+        expect(
+          screen.getByRole("textbox", { name: "Describe a change" }),
+        ).toHaveValue("Rewrite everything");
+        expect(screen.getByRole("textbox", { name: "Source" })).toHaveValue(
+          "selectSmallPipes();",
+        );
+
+        await user.click(screen.getByRole("button", { name: "Update" }));
+
+        expect(
+          screen.queryByText("The answer was too long"),
+        ).not.toBeInTheDocument();
       });
 
       it("stops and hands the description back", async () => {
@@ -402,11 +683,11 @@ describe("ScriptsPanel", () => {
         await user.click(screen.getByRole("button", { name: /new/i }));
         await user.type(
           screen.getByRole("textbox", {
-            name: "Describe the script you want",
+            name: "What should the script do?",
           }),
           "Select small pipes",
         );
-        await user.click(screen.getByRole("button", { name: "Send" }));
+        await user.click(screen.getByRole("button", { name: "Create" }));
         await user.click(screen.getByRole("button", { name: "Stop" }));
 
         expect(writes[0].signal.aborted).toBe(true);
@@ -414,7 +695,9 @@ describe("ScriptsPanel", () => {
           screen.queryByRole("textbox", { name: "Source" }),
         ).not.toBeInTheDocument();
         expect(
-          screen.getByRole("textbox", { name: "Describe the script you want" }),
+          screen.getByRole("textbox", {
+            name: "What should the script do?",
+          }),
         ).toHaveValue("Select small pipes");
         expect(
           screen.getByRole("button", { name: "Write script myself" }),
@@ -557,6 +840,7 @@ describe("ScriptsPanel", () => {
       vi.fn(({ model }: { model: HydraulicModel }) => ({
         finished: Promise.resolve<ScriptRunOutcome>({
           status: "success",
+          currentRunId: null,
           edits: changeProperty(model, {
             assetIds: [IDS.P1],
             property: "diameter",
@@ -599,7 +883,7 @@ describe("ScriptsPanel", () => {
       (store.get(stagingModelDerivedAtom).assets.get(IDS.P1) as Pipe).diameter;
 
     it("passes whether zones can be deleted to the run", async () => {
-      stubFeaturesOn(["FLAG_SCRIPT_EDITS", "FLAG_DELETE_ZONE"]);
+      stubFeaturesOn(["FLAG_DELETE_ZONE"]);
       const user = userEvent.setup();
       const startScriptRun = aRunThatSetsTheDiameter();
       registerScripting({ startScriptRun, exampleScripts: [] });
@@ -612,8 +896,82 @@ describe("ScriptsPanel", () => {
       );
     });
 
+    const lockMain = (store: Store) => {
+      const worktree = store.get(worktreeAtom);
+      const main = worktree.branches.get(worktree.mainId)!;
+      store.set(worktreeAtom, {
+        ...worktree,
+        branches: new Map(worktree.branches).set(worktree.mainId, {
+          ...main,
+          status: "locked",
+        }),
+      });
+      return store;
+    };
+
+    it("tells the run why it cannot edit on a locked Main", async () => {
+      const user = userEvent.setup();
+      const startScriptRun = aRunThatSetsTheDiameter();
+      registerScripting({ startScriptRun, exampleScripts: [] });
+      renderPanel(lockMain(aStoreWithAPipe()));
+
+      await user.click(screen.getByRole("button", { name: "Run Resize" }));
+
+      expect(startScriptRun).toHaveBeenCalledWith(
+        expect.objectContaining({
+          editsBlockedReason:
+            "This script cannot change Main while the project has scenarios. Switch to a scenario and run it again.",
+        }),
+      );
+    });
+
+    it("applies nothing else from a run whose edits are refused", async () => {
+      const user = userEvent.setup();
+      const run = aRunThatSetsTheDiameter();
+      const startScriptRun = vi.fn(({ model }: { model: HydraulicModel }) => {
+        const handle = run({ model });
+        return {
+          ...handle,
+          finished: handle.finished.then(
+            (outcome) =>
+              ({
+                ...outcome,
+                selection: { assetIds: [IDS.P1], customerPointIds: [] },
+              }) as ScriptRunOutcome,
+          ),
+        };
+      });
+      registerScripting({ startScriptRun, exampleScripts: [] });
+      const store = lockMain(aStoreWithAPipe());
+      renderPanel(store);
+      const selectionBefore = store.get(selectionAtom);
+
+      await user.click(screen.getByRole("button", { name: "Run Resize" }));
+
+      await waitFor(() =>
+        expect(store.get(dialogAtom)).toMatchObject({
+          type: "changeNotApplied",
+        }),
+      );
+      expect(diameterOf(store)).toEqual(100);
+      expect(store.get(selectionAtom)).toBe(selectionBefore);
+    });
+
+    it("runs with no reason when the model can be edited", async () => {
+      const user = userEvent.setup();
+      const startScriptRun = aRunThatSetsTheDiameter();
+      registerScripting({ startScriptRun, exampleScripts: [] });
+      renderPanel(aStoreWithAPipe());
+
+      await user.click(screen.getByRole("button", { name: "Run Resize" }));
+
+      expect(startScriptRun).toHaveBeenCalledWith(
+        expect.objectContaining({ editsBlockedReason: null }),
+      );
+    });
+
     it("keeps a zone the script deleted out of the selection", async () => {
-      stubFeaturesOn(["FLAG_SCRIPT_EDITS", "FLAG_DELETE_ZONE"]);
+      stubFeaturesOn(["FLAG_DELETE_ZONE"]);
       const user = userEvent.setup();
       const ZONES = { DELETED: 10, KEPT: 11 } as const;
       const square = {
@@ -646,7 +1004,7 @@ describe("ScriptsPanel", () => {
         {
           id: "1",
           name: "Remove zone",
-          source: "network.deleteZone('NORTH');",
+          source: "zones.delete('NORTH');",
           apiVersion: 1,
           updatedAt: 0,
         },
@@ -655,6 +1013,7 @@ describe("ScriptsPanel", () => {
         startScriptRun: vi.fn(({ model }: { model: HydraulicModel }) => ({
           finished: Promise.resolve<ScriptRunOutcome>({
             status: "success",
+            currentRunId: null,
             edits: removeZones(model, { zoneIds: [ZONES.DELETED] }).bytes,
             selection: null,
             zoomTo: null,
@@ -681,7 +1040,6 @@ describe("ScriptsPanel", () => {
     });
 
     it("applies the edits a script hands back to the network", async () => {
-      stubFeatureOn("FLAG_SCRIPT_EDITS");
       const user = userEvent.setup();
       const startScriptRun = aRunThatSetsTheDiameter();
       registerScripting({ startScriptRun, exampleScripts: [] });
@@ -690,18 +1048,15 @@ describe("ScriptsPanel", () => {
 
       await user.click(screen.getByRole("button", { name: "Run Resize" }));
 
-      expect(startScriptRun).toHaveBeenCalledWith(
-        expect.objectContaining({ isEditsOn: true }),
-      );
       await vi.waitFor(() => expect(diameterOf(store)).toEqual(150));
     });
 
     it("keeps the app from reusing the id of a pattern the script added", async () => {
-      stubFeatureOn("FLAG_SCRIPT_EDITS");
       const user = userEvent.setup();
       const startScriptRun = vi.fn(({ model }: { model: HydraulicModel }) => ({
         finished: Promise.resolve<ScriptRunOutcome>({
           status: "success",
+          currentRunId: null,
           edits: changePatterns(
             model,
             new Map([[9, { id: 9, label: "NIGHT", multipliers: [1] }]]),
@@ -727,23 +1082,6 @@ describe("ScriptsPanel", () => {
       );
       expect(store.get(modelFactoriesAtom).idPools.newId("pattern")).toEqual(
         10,
-      );
-    });
-
-    it("runs scripts without edits when the flag is off", async () => {
-      stubFeatureOff("FLAG_SCRIPT_EDITS");
-      const user = userEvent.setup();
-      const startScriptRun = vi.fn().mockReturnValue({
-        finished: new Promise(() => {}),
-        cancel: vi.fn(),
-      });
-      registerScripting({ startScriptRun, exampleScripts: [] });
-      renderPanel(aStoreWithAPipe());
-
-      await user.click(screen.getByRole("button", { name: "Run Resize" }));
-
-      expect(startScriptRun).toHaveBeenCalledWith(
-        expect.objectContaining({ isEditsOn: false }),
       );
     });
   });

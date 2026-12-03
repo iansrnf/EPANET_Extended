@@ -25,6 +25,14 @@ Object.defineProperty(window.HTMLElement.prototype, "offsetHeight", {
   configurable: true,
   get: () => 180,
 });
+Object.defineProperty(window.HTMLElement.prototype, "clientWidth", {
+  configurable: true,
+  get: () => 300,
+});
+Object.defineProperty(window.HTMLElement.prototype, "clientHeight", {
+  configurable: true,
+  get: () => 180,
+});
 
 Object.defineProperty(window, "matchMedia", {
   writable: true,

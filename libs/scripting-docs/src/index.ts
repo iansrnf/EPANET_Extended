@@ -1,5 +1,10 @@
 export { SCRIPT_API_VERSION } from "./api-version";
-export { editsCandidateDocs, scriptingDocs } from "./definition";
+export { scriptingDocs, candidateDocs, docsFor } from "./definition";
+export {
+  docsCandidates,
+  isDocsCandidate,
+  type DocsCandidate,
+} from "./candidates";
 export { exampleScripts } from "./example-scripts";
 export { renderLlmsTxt } from "./render/markdown";
 export { renderDeclarations } from "./render/declarations";
@@ -17,9 +22,10 @@ export type {
 } from "./types";
 export {
   appendixOf,
+  objectIndexOf,
   ownersOf,
   sectionLevel,
   sectionTitle,
   splitMembers,
 } from "./outline";
-export type { Appendix } from "./outline";
+export type { Appendix, ObjectIndex, ObjectIndexGroup } from "./outline";

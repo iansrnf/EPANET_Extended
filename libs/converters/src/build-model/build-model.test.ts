@@ -1,5 +1,6 @@
 import type {
   CustomAttributeData,
+  CustomerPointData,
   FlowModulatedSetpointControlData,
   TankLevelControlData,
   ZoneData,
@@ -12,7 +13,11 @@ import type {
   ValveData,
   VariableSpeedPumpControlData,
 } from "../network-data";
-import { WGS84, type Proj4Projection } from "@epanet-js/projections";
+import {
+  WGS84,
+  createProjectionMapper,
+  type Proj4Projection,
+} from "@epanet-js/projections";
 import type {
   FlowModulatingValveControl,
   LevelSettingControl,
@@ -148,6 +153,33 @@ describe("build model from network data", () => {
     );
 
     expect(projectSettings.projection).toEqual(WGS84);
+  });
+
+  it("places coordinates on a grid round their centre when the source is xy-grid", () => {
+    const { hydraulicModel, projectSettings } = buildModel(
+      aNetwork({
+        junctions: [
+          aJunction({ ref: "1", label: "J1", coordinates: [300000, 700000] }),
+          aJunction({ ref: "2", label: "J2", coordinates: [300200, 700100] }),
+        ],
+        crs: { type: "xy-grid" },
+      }),
+      { projections: aCatalogue() },
+    );
+
+    expect(projectSettings.projection).toEqual({
+      type: "xy-grid",
+      id: "xy-grid",
+      name: "XY Grid",
+      centroid: [300100, 700050],
+    });
+    const { toSource } = createProjectionMapper(projectSettings.projection);
+    const first = getByLabel(hydraulicModel.assets, "J1") as Junction;
+    const second = getByLabel(hydraulicModel.assets, "J2") as Junction;
+    expect(first.coordinates[0]).toBeCloseTo(-second.coordinates[0], 10);
+    expect(Math.abs(first.coordinates[0])).toBeLessThan(0.01);
+    expect(toSource(first.coordinates)[0]).toBeCloseTo(300000, 6);
+    expect(toSource(first.coordinates)[1]).toBeCloseTo(700000, 6);
   });
 
   it("saves the original projection without reprojecting coordinates by it", () => {
@@ -2125,6 +2157,90 @@ describe("build customer points from network data", () => {
     );
   });
 
+  it("connects a customer point to the pipe, the junction and the point on the pipe the source states", () => {
+    const { hydraulicModel, issues } = buildModel(
+      aNetworkWithCustomerPoint({
+        pipeRef: "10",
+        nodeRef: "2",
+        snapPoint: [0.5, 0],
+      }),
+      { projections: aCatalogue() },
+    );
+
+    const [customerPoint] = [...hydraulicModel.customerPoints.values()];
+    const pipe = getByLabel(hydraulicModel.assets, "P1");
+    const junction = getByLabel(hydraulicModel.assets, "J2");
+    expect(customerPoint.connection).toEqual({
+      pipeId: pipe?.id,
+      junctionId: junction?.id,
+      snapPoint: [0.5, 0],
+    });
+    expect(
+      hydraulicModel.customerPointsLookup.getCustomerPoints(junction!.id),
+    ).toContain(customerPoint);
+    expect(issues).toEqual([]);
+  });
+
+  it("connects a customer point at the junction when the source states no point on the pipe", () => {
+    const { hydraulicModel } = buildModel(
+      aNetworkWithCustomerPoint({ pipeRef: "10", nodeRef: "1" }),
+      { projections: aCatalogue() },
+    );
+
+    const [customerPoint] = [...hydraulicModel.customerPoints.values()];
+    expect(customerPoint.connection?.snapPoint).toEqual([0, 0]);
+  });
+
+  it("leaves a customer point unconnected and reports it when its node is not a junction", () => {
+    const { hydraulicModel, issues } = buildModel(
+      aNetworkWithCustomerPoint({ pipeRef: "11", nodeRef: "3" }),
+      { projections: aCatalogue() },
+    );
+
+    const [customerPoint] = [...hydraulicModel.customerPoints.values()];
+    expect(customerPoint.connection).toBeNull();
+    expect(issues).toEqual([
+      {
+        code: "customerPointConnectionUnresolved",
+        severity: "warning",
+        ref: "0",
+        label: "CUSTOMER",
+      },
+    ]);
+  });
+
+  it("leaves a customer point unconnected and reports it when its link is not a pipe", () => {
+    const { hydraulicModel, issues } = buildModel(
+      aNetworkWithCustomerPoint({ pipeRef: "12", nodeRef: "1" }),
+      { projections: aCatalogue() },
+    );
+
+    const [customerPoint] = [...hydraulicModel.customerPoints.values()];
+    expect(customerPoint.connection).toBeNull();
+    expect(issues.map(({ code }) => code)).toEqual([
+      "customerPointConnectionUnresolved",
+    ]);
+  });
+
+  it("leaves a customer point unconnected and reports it when its pipe or its node is not in the network", () => {
+    const missingPipe = buildModel(
+      aNetworkWithCustomerPoint({ pipeRef: "99", nodeRef: "1" }),
+      { projections: aCatalogue() },
+    );
+    const missingNode = buildModel(
+      aNetworkWithCustomerPoint({ pipeRef: "10", nodeRef: "99" }),
+      { projections: aCatalogue() },
+    );
+
+    for (const { hydraulicModel, issues } of [missingPipe, missingNode]) {
+      const [customerPoint] = [...hydraulicModel.customerPoints.values()];
+      expect(customerPoint.connection).toBeNull();
+      expect(issues.map(({ code }) => code)).toEqual([
+        "customerPointConnectionUnresolved",
+      ]);
+    }
+  });
+
   it("defines a customer point's custom attributes on the customer point kind", () => {
     const { hydraulicModel } = buildModel(
       aNetwork({
@@ -2227,6 +2343,89 @@ describe("labels across node kinds", () => {
     expect(hydraulicModel.rawControls.simple[0].template).toEqual(
       "LINK {{0}} 1 AT TIME 1:00",
     );
+  });
+
+  describe("tank float", () => {
+    const aFloatNetwork = (
+      float: { continuousRegulation?: boolean } = {},
+      valve: Partial<ValveData> = {},
+    ) =>
+      aNetwork({
+        junctions: [aJunction({ ref: "1", label: "J1", coordinates: [0, 0] })],
+        tanks: [
+          aTank({
+            ref: "2",
+            label: "T1",
+            coordinates: [1, 0],
+            minLevel: 0,
+            maxLevel: 3,
+          }),
+        ],
+        valves: [
+          aValve({
+            ref: "10",
+            label: "V1",
+            kind: "pcv",
+            setting: 100,
+            curveRef: "position",
+            ...valve,
+          }),
+        ],
+        curves: [
+          {
+            ref: "position",
+            points: [
+              { x: 0, y: 0 },
+              { x: 50, y: 20 },
+              { x: 100, y: 100 },
+            ],
+          },
+        ],
+        controls: [
+          {
+            type: "tankFloat",
+            link: { kind: "valve", ref: "10" },
+            tankRef: "2",
+            minLevel: 0.5,
+            ...float,
+          },
+        ],
+      });
+
+    it("opens the valve across the drop below the tank's top when the float modulates", () => {
+      const { hydraulicModel, issues } = buildModel(
+        aFloatNetwork({ continuousRegulation: true }),
+        { projections: aCatalogue() },
+      );
+
+      const valve = getByLabel(hydraulicModel.assets, "V1") as Valve;
+      const tank = getByLabel(hydraulicModel.assets, "T1");
+      expect(hydraulicModel.controls).toEqual([
+        expect.objectContaining({
+          type: "level-opening",
+          linkId: valve.id,
+          tankId: tank?.id,
+          level: { open: 2.5, close: 3 },
+          continuous: true,
+        }),
+      ]);
+      expect(issues).toEqual([]);
+    });
+
+    it("reports a float on a valve the source left shut, which the control would reopen", () => {
+      const { hydraulicModel, issues } = buildModel(
+        aFloatNetwork({}, { initialStatus: "closed" }),
+        { projections: aCatalogue() },
+      );
+
+      expect(hydraulicModel.controls).toEqual([]);
+      expect(issues).toContainEqual({
+        code: "tankFloatControlUnsupported",
+        severity: "warning",
+        ref: "10",
+        label: "V1",
+      });
+    });
   });
 });
 
@@ -2556,3 +2755,22 @@ const aNetwork = (data: Partial<NetworkData> = {}): NetworkData => ({
 
 const getByLabel = (assets: AssetsMap, label: string): Asset | undefined =>
   [...assets.values()].find((asset) => asset.label === label);
+
+const aNetworkWithCustomerPoint = (
+  connection: CustomerPointData["connection"],
+): NetworkData =>
+  aNetwork({
+    junctions: [
+      aJunction({ ref: "1", label: "J1", coordinates: [0, 0] }),
+      aJunction({ ref: "2", label: "J2", coordinates: [1, 0] }),
+    ],
+    tanks: [aTank({ ref: "3", label: "T1", coordinates: [2, 0] })],
+    pipes: [
+      aPipe({ ref: "10", label: "P1", startNodeRef: "1", endNodeRef: "2" }),
+      aPipe({ ref: "11", label: "P2", startNodeRef: "2", endNodeRef: "3" }),
+    ],
+    valves: [aValve({ ref: "12", label: "V1", kind: "tcv" })],
+    customerPoints: [
+      { ref: "0", label: "CUSTOMER", coordinates: [0.5, 1], connection },
+    ],
+  });

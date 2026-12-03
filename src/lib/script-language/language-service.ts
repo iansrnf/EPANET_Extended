@@ -1,8 +1,6 @@
 import ts from "typescript";
 import {
   renderDeclarations,
-  editsCandidateDocs,
-  scriptingDocs,
   type ScriptingDocs,
 } from "@epanet-js/scripting-docs";
 import { DEFAULT_LIB, typescriptLibs } from "./typescript-libs";
@@ -30,13 +28,6 @@ export type ScriptCompletion = {
 export type ScriptCompletionDetails = {
   signature: string;
   documentation: string;
-};
-
-export type ScriptingDocsVariant = "official" | "editsCandidate";
-
-export const docsOf: Record<ScriptingDocsVariant, ScriptingDocs> = {
-  official: scriptingDocs,
-  editsCandidate: editsCandidateDocs,
 };
 
 export type ScriptLanguageService = {

@@ -24,13 +24,13 @@ import {
   scriptCompletionSource,
   warmUpScriptCompletions,
 } from "./script-completions";
-import type { ScriptingDocsVariant } from "src/lib/script-language";
+import type { DocsCandidate } from "@epanet-js/scripting-docs";
 import { useScriptEditorRegistry } from "./script-editor-context";
 
 export function CodeEditor({
   initialSource,
   locked,
-  docsVariant,
+  docsCandidate,
   autoFocus,
   onChange,
   onRun,
@@ -39,7 +39,7 @@ export function CodeEditor({
 }: {
   initialSource: string;
   locked: boolean;
-  docsVariant: ScriptingDocsVariant;
+  docsCandidate: DocsCandidate | null;
   autoFocus: boolean;
   onChange: (source: string) => void;
   onRun: () => void;
@@ -55,14 +55,14 @@ export function CodeEditor({
   const initialLockedRef = useRef(locked);
   const initialAutoFocusRef = useRef(autoFocus);
   const onLockedEditRef = useRef(() => callbacksRef.current.onLockedEdit());
-  const docsVariantRef = useRef(docsVariant);
-  docsVariantRef.current = docsVariant;
+  const docsCandidateRef = useRef(docsCandidate);
+  docsCandidateRef.current = docsCandidate;
   const registry = useScriptEditorRegistry();
 
   useEffect(() => {
     const parent = containerRef.current;
     if (!parent) return;
-    warmUpScriptCompletions(docsVariantRef.current);
+    warmUpScriptCompletions(docsCandidateRef.current);
     const view = new EditorView({
       state: EditorState.create({
         doc: initialSourceRef.current,
@@ -99,7 +99,7 @@ export function CodeEditor({
           autocompletion({
             override: [
               (context) =>
-                scriptCompletionSource(context, docsVariantRef.current),
+                scriptCompletionSource(context, docsCandidateRef.current),
             ],
           }),
           placemarkTheme,

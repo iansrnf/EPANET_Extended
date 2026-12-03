@@ -10,7 +10,10 @@ import {
 import type { ScriptRunOutcome } from "src/lib/scripting";
 import { useGoToScriptLine } from "src/commands/go-to-script-line";
 import { panelContentStateAtom } from "src/state/panels";
-import { contentStateFor, withContentState } from "src/panels/panel-template";
+import {
+  contentStateFor,
+  withContentState,
+} from "src/panels/panel-content-state";
 import { accumulateResize } from "src/components/resizer";
 import { useTranslate } from "src/hooks/use-translate";
 import { Button } from "src/components/elements";
@@ -221,7 +224,7 @@ const RunErrorLine = ({
   const translate = useTranslate();
   const goToLine = useGoToScriptLine(run.draft);
   return (
-    <div className="-ml-1 px-1 py-1.5 rounded-sm text-error bg-error-subtle">
+    <div className="-ml-1 px-1 py-1.5 rounded-base text-error bg-error-subtle">
       <div>{`${name}: ${message}`}</div>
       {line !== null && (
         <div className="pl-4">

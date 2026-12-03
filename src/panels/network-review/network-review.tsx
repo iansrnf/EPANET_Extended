@@ -9,6 +9,7 @@ import {
   OrphanNodeIcon,
   PipesCrossinIcon,
   ProximityCheckIcon,
+  TopologyChecksIcon,
   WarningIcon,
 } from "src/icons";
 import { OrphanAssets } from "./orphan-assets";
@@ -22,6 +23,7 @@ import { LoadingState } from "./common";
 import { ProximityAnomalies } from "./proximity-anomalies";
 import { CrossingPipes } from "./crossing-pipes";
 import { ConnectivityTrace } from "./connectivity-trace";
+import { TopologyChecks } from "./topology-checks";
 import { ModelAttributesValidation } from "./model-attributes-validation";
 import {
   reviewResultsAtom,
@@ -104,6 +106,8 @@ export function NetworkReview({ showTitle = true }: { showTitle?: boolean }) {
       return <CrossingPipes onGoBack={goBackToSummary} />;
     case CheckType.connectivityTrace:
       return <ConnectivityTrace onGoBack={goBackToSummary} />;
+    case CheckType.topologyChecks:
+      return <TopologyChecks onGoBack={goBackToSummary} />;
     case CheckType.modelAttributesValidation:
       return <ModelAttributesValidation onGoBack={goBackToSummary} />;
     default:
@@ -116,11 +120,12 @@ export function NetworkReview({ showTitle = true }: { showTitle?: boolean }) {
   }
 }
 
-const allChecks = [
+const checks = [
   CheckType.orphanAssets,
   CheckType.proximityAnomalies,
   CheckType.crossingPipes,
   CheckType.connectivityTrace,
+  CheckType.topologyChecks,
   CheckType.modelAttributesValidation,
 ];
 
@@ -204,38 +209,36 @@ function NetworkReviewSummary({
   const issueCount = (checkType: CheckType): number => {
     if (!isBlockingCheck(checkType)) return 0;
 
-    const entry = reviewResults[checkType];
-    if (!entry) return 0;
-
     // Every row counts what the check's own page lists. Attribute validation
     // lists one row per failing rule, each carrying its own affected-asset
     // count, so its issueCount — a total across assets — would not match.
-    return checkType === CheckType.modelAttributesValidation
-      ? entry.items.length
-      : entry.issueCount;
+    if (checkType === CheckType.modelAttributesValidation)
+      return reviewResults[checkType]?.items.length ?? 0;
+
+    return reviewResults[checkType]?.issueCount ?? 0;
   };
 
   const handleKeyDown = useCallback(
     (e: React.KeyboardEvent) => {
-      const currentIndex = allChecks.findIndex(
+      const currentIndex = checks.findIndex(
         (check) => check === selectedCheckType,
       );
 
       switch (e.key) {
         case "ArrowDown":
           e.preventDefault();
-          const nextIndex = Math.min(currentIndex + 1, allChecks.length - 1);
-          setSelectedCheckType(allChecks[nextIndex]);
+          const nextIndex = Math.min(currentIndex + 1, checks.length - 1);
+          setSelectedCheckType(checks[nextIndex]);
           break;
         case "ArrowUp":
           e.preventDefault();
           const prevIndex = Math.max(currentIndex - 1, 0);
-          setSelectedCheckType(allChecks[prevIndex]);
+          setSelectedCheckType(checks[prevIndex]);
           break;
         case "Enter":
           e.preventDefault();
           if (currentIndex === -1) break;
-          const selectedCheck = allChecks[currentIndex];
+          const selectedCheck = checks[currentIndex];
           onClick(selectedCheck);
           break;
 
@@ -265,7 +268,7 @@ function NetworkReviewSummary({
         {translate("networkReview.description")}
       </div>
       <div className="relative flex-auto px-1">
-        {allChecks.map((checkType) => (
+        {checks.map((checkType) => (
           <ReviewCheck
             key={checkType}
             checkType={checkType}
@@ -284,6 +287,7 @@ const iconsByCheckType = {
   [CheckType.orphanAssets]: <OrphanNodeIcon />,
   [CheckType.connectivityTrace]: <ConnectivityTraceIcon />,
   [CheckType.proximityAnomalies]: <ProximityCheckIcon />,
+  [CheckType.topologyChecks]: <TopologyChecksIcon />,
   [CheckType.crossingPipes]: <PipesCrossinIcon />,
   [CheckType.modelAttributesValidation]: <MissingAttributeIcon />,
 };
@@ -293,6 +297,7 @@ const labelKeyByCheckType = {
   [CheckType.connectivityTrace]: "networkReview.connectivityTrace.title",
   [CheckType.proximityAnomalies]: "networkReview.proximityAnomalies.title",
   [CheckType.crossingPipes]: "networkReview.crossingPipes.title",
+  [CheckType.topologyChecks]: "networkReview.topologyChecks.title",
   [CheckType.modelAttributesValidation]:
     "networkReview.modelAttributesValidation.title",
 };

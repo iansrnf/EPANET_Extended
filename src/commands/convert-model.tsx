@@ -26,7 +26,7 @@ import { ConvertModelStarted, useUserTracking } from "src/infra/user-tracking";
 import { useFileOpen } from "src/hooks/use-file-open";
 import { useProjections } from "src/hooks/use-projections";
 import { useLabelMaxLength } from "src/hooks/use-label-max-length";
-import { usePermissions } from "src/hooks/use-permissions";
+import { useCanImportModel } from "src/hooks/use-can-import-model";
 import { useFeatureFlag } from "src/hooks/use-feature-flags";
 import {
   defaultSimulationSettings,
@@ -53,11 +53,8 @@ export const useConvertFile = () => {
   const labelMaxLength = useLabelMaxLength();
   const { startNewProject } = useStartNewProject();
   const startBlankProject = useStartBlankProject();
-  const { canImportSynergi } = usePermissions();
-  const parseSelectionSets = useFeatureFlag("FLAG_SYNERGI_SELECTION_SETS");
-  const freeDischargeInlet = useFeatureFlag(
-    "FLAG_SYNERGI_FREE_DISCHARGE_INLET",
-  );
+  const canImportModel = useCanImportModel();
+  const floatValves = useFeatureFlag("FLAG_SYNERGI_FLOAT_VALVE");
   const remoteSetpointPrv = useFeatureFlag("FLAG_SYNERGI_REMOTE_SETPOINT_PRV");
   const variableSpeedPumps = useFeatureFlag(
     "FLAG_SYNERGI_VARIABLE_SPEED_PUMPS",
@@ -78,7 +75,7 @@ export const useConvertFile = () => {
       file: FileWithHandle,
       source: string,
     ) => {
-      if (!canImportSynergi) {
+      if (!canImportModel(vendor)) {
         setDialogState({ type: "featurePaywall", feature: "convertModel" });
         return;
       }
@@ -99,8 +96,7 @@ export const useConvertFile = () => {
         }
 
         applyConverterSettings({
-          parseSelectionSets,
-          freeDischargeInlet,
+          floatValves,
           remoteSetpointPrv,
           variableSpeedPumps,
           flowModulatingValves,
@@ -204,9 +200,8 @@ export const useConvertFile = () => {
       }
     },
     [
-      canImportSynergi,
-      parseSelectionSets,
-      freeDischargeInlet,
+      canImportModel,
+      floatValves,
       remoteSetpointPrv,
       variableSpeedPumps,
       flowModulatingValves,
@@ -231,19 +226,20 @@ export const useConvertModel = () => {
   const userTracking = useUserTracking();
   const { openFile, isReady } = useFileOpen();
   const setDialogState = useSetAtom(dialogAtom);
-  const { canImportSynergi } = usePermissions();
+  const canImportModel = useCanImportModel();
   const convertFile = useConvertFile();
 
   const pickAndConvert = useCallback(
     async ({ vendor, source }: { vendor: ConverterVendor; source: string }) => {
+      const canImport = canImportModel(vendor);
       userTracking.capture({
         name: "convertModel.started",
         source,
         vendor,
-        canImportSynergi,
+        canImport,
       });
 
-      if (!canImportSynergi) {
+      if (!canImport) {
         setDialogState({ type: "featurePaywall", feature: "convertModel" });
         return;
       }
@@ -276,7 +272,7 @@ export const useConvertModel = () => {
       convertFile,
       setDialogState,
       userTracking,
-      canImportSynergi,
+      canImportModel,
     ],
   );
 

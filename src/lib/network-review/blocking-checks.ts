@@ -3,6 +3,8 @@ import {
   ORPHAN_ASSETS_RULE_ID,
   UNSUPPLIED_SUBNETWORK_RULE_ID,
   blocksSimulation,
+  listTopologyIssues,
+  type TopologyIssues,
 } from "@epanet-js/network-review";
 import { HydraulicModel } from "src/hydraulic-model";
 import {
@@ -17,11 +19,13 @@ import {
   SubNetwork,
   unsuppliedSubNetworks,
 } from "./connectivity-trace";
+import { findTopologyIssues } from "./topology-checks";
 
 export const blockingChecks = [
   CheckType.modelAttributesValidation,
   CheckType.orphanAssets,
   CheckType.connectivityTrace,
+  CheckType.topologyChecks,
 ] as const;
 
 export type BlockingCheckType = (typeof blockingChecks)[number];
@@ -37,15 +41,20 @@ export type BlockingCheckResult =
       check: CheckType.connectivityTrace;
       issueCount: number;
       items: SubNetwork[];
+    }
+  | {
+      check: CheckType.topologyChecks;
+      issueCount: number;
+      items: TopologyIssues;
     };
 
 type Runner = (
   model: HydraulicModel,
-  signal?: AbortSignal,
+  options: { signal?: AbortSignal },
 ) => Promise<BlockingCheckResult>;
 
 const runners: Record<BlockingCheckType, Runner> = {
-  [CheckType.modelAttributesValidation]: async (model, signal) => {
+  [CheckType.modelAttributesValidation]: async (model, { signal }) => {
     const items = await validateModelAttributes(model, { signal });
     return {
       check: CheckType.modelAttributesValidation,
@@ -53,7 +62,7 @@ const runners: Record<BlockingCheckType, Runner> = {
       items,
     };
   },
-  [CheckType.orphanAssets]: async (model, signal) => {
+  [CheckType.orphanAssets]: async (model, { signal }) => {
     const items = await findOrphanAssets(model, signal);
     return {
       check: CheckType.orphanAssets,
@@ -61,11 +70,19 @@ const runners: Record<BlockingCheckType, Runner> = {
       items,
     };
   },
-  [CheckType.connectivityTrace]: async (model, signal) => {
+  [CheckType.connectivityTrace]: async (model, { signal }) => {
     const items = await findConnectivityTrace(model, "array", signal);
     return {
       check: CheckType.connectivityTrace,
       issueCount: unsuppliedSubNetworks(items).length,
+      items,
+    };
+  },
+  [CheckType.topologyChecks]: async (model, { signal }) => {
+    const items = await findTopologyIssues(model, signal);
+    return {
+      check: CheckType.topologyChecks,
+      issueCount: listTopologyIssues(items).length,
       items,
     };
   },
@@ -85,7 +102,7 @@ export const runBlockingChecks = async (
 
   return Promise.all(
     only.map(async (check) => {
-      const result = await runners[check](model, signal);
+      const result = await runners[check](model, { signal });
       onCheckDone?.(result);
       return result;
     }),
@@ -97,6 +114,19 @@ export const simulationBlockers = (
   model: HydraulicModel,
 ): BlockingCheckResult[] =>
   results.map((result) => {
+    if (result.check === CheckType.topologyChecks) {
+      const items: TopologyIssues = {
+        ...result.items,
+        selfFeedingPumps: [],
+        selfFeedingValves: [],
+      };
+      return {
+        ...result,
+        items,
+        issueCount: listTopologyIssues(items).length,
+      };
+    }
+
     if (result.check !== CheckType.orphanAssets) return result;
 
     const items = result.items.filter((assetId) =>
@@ -108,6 +138,7 @@ export const simulationBlockers = (
 const reportOrder = [
   CheckType.orphanAssets,
   CheckType.connectivityTrace,
+  CheckType.topologyChecks,
   CheckType.modelAttributesValidation,
 ] as const;
 
@@ -121,7 +152,14 @@ export const failingRuleIds = (results: BlockingCheckResult[]): string[] =>
     const result = results.find((candidate) => candidate.check === check);
     if (!result || result.issueCount === 0) return [];
 
-    return result.check === CheckType.modelAttributesValidation
-      ? result.items.map(([ruleId]) => ruleId)
-      : [topologyRuleIds[result.check] ?? result.check];
+    switch (result.check) {
+      case CheckType.modelAttributesValidation:
+        return result.items.map(([ruleId]) => ruleId);
+      case CheckType.topologyChecks:
+        return [
+          ...new Set(listTopologyIssues(result.items).map((i) => i.ruleId)),
+        ];
+      default:
+        return [topologyRuleIds[result.check] ?? result.check];
+    }
   });

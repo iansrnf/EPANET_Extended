@@ -11,7 +11,10 @@ import { WarningActionBanner } from "../warning-action-banner";
 import { ImportOutcomeReport } from "src/components/import-outcome-report";
 import { ChevronDownIcon, PipeLibraryIcon } from "src/icons";
 import { Button, DDContent, StyledItem } from "src/components/elements";
-import { validateMaterial } from "@epanet-js/hydraulic-model";
+import {
+  hasIncompleteEntries,
+  validateMaterial,
+} from "@epanet-js/hydraulic-model";
 import { usePipeLibraryHandlers } from "./use-pipe-library-handlers";
 
 const IMPORT_KEYS = "pipeLibrary";
@@ -63,7 +66,8 @@ export const PipeLibraryDialog = () => {
           hasChanges={hasChanges}
           onSave={handleSave}
           onClose={handleClose}
-          saveDisabled={invalidMaterialLabels.size > 0}
+          saveDisabled={draftMaterials.some(hasIncompleteEntries)}
+          hasWarnings={invalidMaterialLabels.size > 0}
         />
       }
     >

@@ -49,7 +49,7 @@ import {
   DEFAULT_INITIAL_QUALITY,
 } from "@epanet-js/hydraulic-model";
 import { UnitsSpec } from "@epanet-js/project-settings";
-import { getMinorLossUnit } from "@epanet-js/project-settings";
+import { getLeakageUnits, getMinorLossUnit } from "@epanet-js/project-settings";
 import { useAsyncCompute } from "src/hooks/use-async-compute";
 import { findDownstreamNodes } from "src/lib/valve-target-nodes";
 import { useTranslate } from "src/hooks/use-translate";
@@ -74,10 +74,10 @@ import { activateAssets } from "@epanet-js/hydraulic-model-operations";
 import { deactivateAssets } from "@epanet-js/hydraulic-model-operations";
 import {
   fieldValidator,
-  numericChecks,
   type ValveReferenceField,
   type PumpReferenceField,
 } from "src/lib/model-attributes-validation";
+import { numericChecks } from "@epanet-js/hydraulic-model";
 import {
   getLinkNodes,
   getPumpControl,
@@ -130,6 +130,10 @@ import {
   ValveControlsEditor,
   type FlowModulatingValveTargets,
 } from "./flow-modulating-valve-controls-editor";
+import {
+  PcvControlsEditor,
+  type ValveLevelBasedTargets,
+} from "./valve-level-based-controls";
 import { PumpDefinitionSummary } from "./pump-definition-summary";
 import {
   getAttribute,
@@ -158,6 +162,7 @@ type OnStatusChange<T> = (newStatus: T, oldStatus: T) => void;
 type TargetNodeOption = { value: AssetId; label: string };
 const EMPTY_TARGET_NODE_OPTIONS: TargetNodeOption[] = [];
 const EMPTY_NODES: NodeAsset[] = [];
+const EMPTY_TANKS: Tank[] = [];
 
 const controlTrackingData = (
   control: Control | null,
@@ -780,6 +785,7 @@ const PipeEditor = ({
   const simVelocity = pipeSimulation?.velocity ?? null;
   const simUnitHeadloss = pipeSimulation?.unitHeadloss ?? null;
   const simHeadloss = pipeSimulation?.headloss ?? null;
+  const simLeakage = pipeSimulation ? (pipeSimulation.leakage ?? 0) : null;
   const simulationStatusText = translate(
     pipeStatusLabel(pipeSimulation ?? null),
   );
@@ -852,6 +858,13 @@ const PipeEditor = ({
   const hasDemandChanges =
     getCustomerCountComparison(customerCount).hasChanged ||
     getCustomerDemandComparison(totalDemand).hasChanged;
+  const isLeakageOn = useFeatureFlag("FLAG_LEAKAGE");
+  const leakageUnits = getLeakageUnits(units);
+  const leakAreaComparison = getComparison("leakArea", pipe.leakArea);
+  const leakExpansionComparison = getComparison(
+    "leakExpansion",
+    pipe.leakExpansion,
+  );
 
   return (
     <AssetEditorContent
@@ -958,6 +971,42 @@ const PipeEditor = ({
           readOnly={readonly}
         />
       </SectionWrapper>
+      {isLeakageOn && (
+        <SectionWrapper
+          title="Leakage"
+          section="leakage"
+          hasChanged={
+            leakAreaComparison.hasChanged || leakExpansionComparison.hasChanged
+          }
+        >
+          <QuantityRow
+            name="leakArea"
+            displayName="Leak area"
+            value={pipe.leakArea}
+            validate={fieldValidator("pipe", "leakArea")}
+            unit={leakageUnits.leakArea}
+            comparison={leakAreaComparison}
+            isOptional
+            commitInvalidValues
+            placeholder="0"
+            onChange={onPropertyChange}
+            readOnly={readonly}
+          />
+          <QuantityRow
+            name="leakExpansion"
+            displayName="Leak expansion"
+            value={pipe.leakExpansion}
+            validate={fieldValidator("pipe", "leakExpansion")}
+            unit={leakageUnits.leakExpansion}
+            comparison={leakExpansionComparison}
+            isOptional
+            commitInvalidValues
+            placeholder="0"
+            onChange={onPropertyChange}
+            readOnly={readonly}
+          />
+        </SectionWrapper>
+      )}
       <CustomAttributesSection
         asset={pipe}
         type="pipe"
@@ -1057,6 +1106,16 @@ const PipeEditor = ({
           readOnly={true}
           placeholder={translate("notAvailable")}
         />
+        {isLeakageOn && (
+          <QuantityRow
+            name="leakage"
+            displayName="Leakage"
+            value={simLeakage}
+            unit={units.flow}
+            readOnly={true}
+            placeholder={translate("notAvailable")}
+          />
+        )}
         <TextRow name="actualStatus" value={simulationStatusText} />
         {pipeSimulation?.waterAge != null && (
           <QuantityRow
@@ -2167,14 +2226,32 @@ const ValveEditor = ({
   };
 
   const isPrv = valve.kind === "prv";
+  const isPcv = valve.kind === "pcv";
   const isFlowModulatingValvesOn = useFeatureFlag(
     "FLAG_FLOW_MODULATING_VALVES",
   );
-  const showControls = isPrv && isFlowModulatingValvesOn;
-  const flowModulatingControl = showControls
+  const showControls = (isPrv && isFlowModulatingValvesOn) || isPcv;
+  const valveControl = showControls
     ? getValveControl(hydraulicModel.controlsLookup, valve.id)
     : null;
+  const flowModulatingControl =
+    isPrv && valveControl?.type === "flow-modulating-valve"
+      ? valveControl
+      : null;
+  const levelOpeningControl =
+    isPcv && valveControl?.type === "level-opening" ? valveControl : null;
   const isSetByControl = flowModulatingControl !== null;
+  const isSettingSetByControl =
+    isSetByControl || levelOpeningControl?.continuous === true;
+  const tanks = useMemo(
+    () =>
+      isPcv
+        ? [...hydraulicModel.assets.values()].filter(
+            (asset): asset is Tank => asset.type === "tank",
+          )
+        : EMPTY_TANKS,
+    [hydraulicModel.assets, isPcv],
+  );
   const showTargetNode = isPrv;
   const outletNodeId = valve.connections[1] ?? null;
   const { data: tracedDownstreamNodes } = useAsyncCompute<
@@ -2189,7 +2266,7 @@ const ValveEditor = ({
   > => {
     const nodes: NodeAsset[] = [];
     const links: LinkAsset[] = [];
-    if (showControls) {
+    if (isPrv) {
       const outlet =
         outletNodeId === null
           ? undefined
@@ -2216,7 +2293,7 @@ const ValveEditor = ({
     };
   }, [
     hydraulicModel.assets,
-    showControls,
+    isPrv,
     downstreamNodes,
     flowModulatingControl,
     outletNodeId,
@@ -2231,6 +2308,15 @@ const ValveEditor = ({
   const flowModulatingTargets = useMemo(
     () => ({ ...flowModulatingTargetLists, isValid: isValveFieldValid }),
     [flowModulatingTargetLists, isValveFieldValid],
+  );
+  const levelBasedTargets = useMemo(
+    (): ValveLevelBasedTargets => ({
+      tanks,
+      outletNodeId,
+      levelUnit: units.minLevel,
+      isTankValid: (tankId) => isValveFieldValid("levelOpeningTank", tankId),
+    }),
+    [tanks, outletNodeId, units.minLevel, isValveFieldValid],
   );
 
   const targetNode =
@@ -2358,21 +2444,21 @@ const ValveEditor = ({
         {valve.kind !== "gpv" && (
           <QuantityRow
             name="setting"
-            value={isSetByControl ? null : valve.setting}
+            value={isSettingSetByControl ? null : valve.setting}
             unit={getSettingUnit()}
             placeholder={
-              isSetByControl
+              isSettingSetByControl
                 ? translate("controls.flowModulating.setByControl")
                 : undefined
             }
             comparison={
-              isSetByControl
+              isSettingSetByControl
                 ? undefined
                 : getComparison("setting", valve.setting)
             }
-            onChange={isSetByControl ? undefined : onPropertyChange}
+            onChange={isSettingSetByControl ? undefined : onPropertyChange}
             readOnly={readonly}
-            disabled={isSetByControl}
+            disabled={isSettingSetByControl}
             commitInvalidValues
           />
         )}
@@ -2385,7 +2471,7 @@ const ValveEditor = ({
             readOnly={readonly}
           />
         )}
-        {valve.kind === "pcv" && (
+        {isPcv && (
           <ValveCurveField
             valve={valve}
             curves={hydraulicModel.curves}
@@ -2447,7 +2533,25 @@ const ValveEditor = ({
         readonly={readonly}
         onPropertyChange={onPropertyChange}
       />
-      {showControls && (
+      {isPcv && (
+        <SectionWrapper title={translate("controls.title")} section="controls">
+          <PcvControlsEditor
+            key={valve.id}
+            valveId={valve.id}
+            control={levelOpeningControl}
+            targets={levelBasedTargets}
+            onControlChange={(control) =>
+              onControlChange(valve.id, control, levelOpeningControl)
+            }
+            hasRawControls={isReferencedByRawControls(
+              hydraulicModel.rawControls,
+              valve.id,
+            )}
+            readOnly={readonly}
+          />
+        </SectionWrapper>
+      )}
+      {isPrv && isFlowModulatingValvesOn && (
         <SectionWrapper title={translate("controls.title")} section="controls">
           <ValveControlsEditor
             key={valve.id}

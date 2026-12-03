@@ -4,6 +4,7 @@ import { Button } from "src/components/elements";
 import {
   CollapsibleListSection,
   ListItem,
+  rowIndent,
   type ItemAction,
 } from "src/components/list";
 import { usePermissions } from "src/hooks/use-permissions";
@@ -213,21 +214,24 @@ const AttachmentItem = ({ attachment }: { attachment: ScriptAttachment }) => {
   const translate = useTranslate();
   const downloadAttachment = useDownloadAttachment();
   return (
-    <li className="flex items-center text-sm h-8 min-w-0 rounded-sm hover:bg-base-hover">
+    <li
+      style={{ paddingLeft: rowIndent() }}
+      className="flex items-center text-sm h-8 min-w-0 rounded-base hover:bg-base-hover"
+    >
       <Button
         variant="quiet/list"
         size="sm"
         onClick={() => downloadAttachment(attachment)}
         aria-label={`${translate("scripting.download")}: ${attachment.name}`}
-        className="flex-1 min-w-0 self-stretch justify-start hover:bg-transparent dark:hover:bg-transparent"
+        className="group flex-1 min-w-0 self-stretch justify-start hover:bg-transparent dark:hover:bg-transparent"
       >
-        <DownloadIcon size="sm" />
-        <span className="truncate" title={attachment.name}>
+        <span className="truncate font-normal" title={attachment.name}>
           {attachment.name}
         </span>
-        <span className="ml-auto shrink-0 font-normal text-subtle tabular-nums">
+        <span className="shrink-0 font-normal text-subtle tabular-nums">
           {formatSize(attachment.content.length)}
         </span>
+        <DownloadIcon className="ml-auto" />
       </Button>
     </li>
   );

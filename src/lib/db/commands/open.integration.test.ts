@@ -214,6 +214,8 @@ describe("open integration", () => {
       simulationSettings: defaultSimulationSettings,
     });
     await withTransaction("downgrade", (db) => {
+      db.exec("ALTER TABLE pipes DROP COLUMN leak_area");
+      db.exec("ALTER TABLE pipes DROP COLUMN leak_expansion");
       db.exec("ALTER TABLE project DROP COLUMN pump_definitions");
       db.exec("ALTER TABLE pumps DROP COLUMN pump_definition_id");
       db.exec(
@@ -341,6 +343,8 @@ describe("open integration", () => {
       simulationSettings: defaultSimulationSettings,
     });
     await withTransaction("downgrade", (db) => {
+      db.exec("ALTER TABLE pipes DROP COLUMN leak_area");
+      db.exec("ALTER TABLE pipes DROP COLUMN leak_expansion");
       db.exec("ALTER TABLE project DROP COLUMN pump_definitions");
       db.exec("ALTER TABLE pumps DROP COLUMN pump_definition_id");
       db.exec("DROP TABLE scenarios");
@@ -376,6 +380,8 @@ describe("open integration", () => {
       simulationSettings: defaultSimulationSettings,
     });
     await withTransaction("downgrade", (db) => {
+      db.exec("ALTER TABLE pipes DROP COLUMN leak_area");
+      db.exec("ALTER TABLE pipes DROP COLUMN leak_expansion");
       db.exec("ALTER TABLE project DROP COLUMN pump_definitions");
       db.exec("ALTER TABLE pumps DROP COLUMN pump_definition_id");
       db.exec("DROP TABLE scripts");
@@ -423,6 +429,8 @@ describe("open integration", () => {
       simulationSettings: defaultSimulationSettings,
     });
     await withTransaction("downgrade", (db) => {
+      db.exec("ALTER TABLE pipes DROP COLUMN leak_area");
+      db.exec("ALTER TABLE pipes DROP COLUMN leak_expansion");
       db.exec("ALTER TABLE project DROP COLUMN pump_definitions");
       db.exec("ALTER TABLE pumps DROP COLUMN pump_definition_id");
       db.exec("ALTER TABLE zones DROP COLUMN custom_attributes");
@@ -458,6 +466,8 @@ describe("open integration", () => {
       ],
     });
     await withTransaction("downgrade", (db) => {
+      db.exec("ALTER TABLE pipes DROP COLUMN leak_area");
+      db.exec("ALTER TABLE pipes DROP COLUMN leak_expansion");
       db.exec("ALTER TABLE project DROP COLUMN pump_definitions");
       db.exec("ALTER TABLE pumps DROP COLUMN pump_definition_id");
       db.exec("ALTER TABLE selection_sets DROP COLUMN zones");

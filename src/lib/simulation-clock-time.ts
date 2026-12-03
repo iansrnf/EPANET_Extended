@@ -1,3 +1,10 @@
+export const getSimulationClockTime = (startTimestamp: number): number => {
+  const date = new Date(startTimestamp);
+  if (!Number.isFinite(date.getTime()))
+    throw new RangeError("Simulation start date and time must be valid.");
+  return date.getHours() * 3600 + date.getMinutes() * 60 + date.getSeconds();
+};
+
 export const setSimulationClockTime = (
   inp: string,
   startTimestamp: number,

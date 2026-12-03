@@ -247,7 +247,11 @@
       "valveParallelRegulatorUnsupported_one": "1 Regulating valve runs in parallel with a larger one between the same nodes, which EPANET cannot solve, so it was imported closed",
       "valveParallelRegulatorUnsupported_other": "{{count}} Regulating valves run in parallel with a larger one between the same nodes, which EPANET cannot solve, so they were imported closed",
       "selectionSetGroupUnreadable_one": "1 Selection set folder could not be placed in the folder tree, so its contents were imported at the top level",
-      "selectionSetGroupUnreadable_other": "{{count}} Selection set folders could not be placed in the folder tree, so their contents were imported at the top level"
+      "selectionSetGroupUnreadable_other": "{{count}} Selection set folders could not be placed in the folder tree, so their contents were imported at the top level",
+      "customerPointDemandPatternUnreadable_one": "1 Customer point has a demand whose pattern could not be read, so the demand was not imported",
+      "customerPointDemandPatternUnreadable_other": "{{count}} Customer points have demands whose patterns could not be read, so those demands were not imported",
+      "customerPointConnectionUnresolved_one": "1 Customer point names a pipe or a node it could not be connected to, so it was imported unconnected",
+      "customerPointConnectionUnresolved_other": "{{count}} Customer points name a pipe or a node they could not be connected to, so they were imported unconnected"
     },
     "paywall": {
       "title": "Upgrade to convert models",
@@ -277,7 +281,13 @@
       "zone-summary": "Summarise each zone",
       "network-review": "Network review report",
       "water-source": "Where does this node get its water?",
-      "pattern-and-curve-usage": "Pattern and curve usage"
+      "pattern-and-curve-usage": "Pattern and curve usage",
+      "scale-demands": "Scale demands by a percentage",
+      "tag-assets-by-zone": "Tag assets with their zone",
+      "upsize-fastest-pipes": "Upsize the fastest pipes",
+      "close-pipes-impact": "Impact of closing the selected pipes",
+      "renew-oldest-pipes": "Renew the oldest pipes",
+      "infer-pipe-attributes": "Infer missing pipe attributes"
     },
     "newScript": "New script",
     "createScript": "Create a script",
@@ -316,6 +326,88 @@
         "1": "Build the tools you're missing",
         "2": "Extract data as tables or files",
         "3": "See the results right on the map"
+      }
+    },
+    "assistant": {
+      "title": "Scripting assistant",
+      "describeScript": "What should the script do?",
+      "exampleExportCsv": "“Select every pipe at or below 100 mm and export them as CSV”",
+      "describeScriptPlaceholder": "Describe a change or what to find",
+      "describeChange": "Describe a change",
+      "describeChangePlaceholder": "Describe a change…",
+      "writeMyself": "Write script myself",
+      "upgrade": {
+        "title": "Write scripts faster with the assistant",
+        "description": "Describe what you need and the scripting assistant writes the script for you."
+      },
+      "writing": "Writing script…",
+      "updating": "Updating script…",
+      "progress": {
+        "readingRequest": "Reading request…",
+        "readingScript": "Reading script…",
+        "checkingApi": "Checking the API…",
+        "planningScript": "Planning the script…",
+        "planningChanges": "Planning changes…",
+        "writingCode": "Writing code…",
+        "applyingChanges": "Applying changes…",
+        "addingComments": "Adding comments…",
+        "keepingRestIntact": "Keeping the rest intact…",
+        "reviewing": "Reviewing…",
+        "stillWorking": "Still working…",
+        "almostDone": "Almost done…"
+      },
+      "create": "Create",
+      "update": "Update",
+      "stop": "Stop",
+      "whatTheAiCanSee": "What the assistant can see",
+      "whatTheAiCanSeeValue": "What the assistant can see: {{1}}",
+      "scopes": {
+        "script": {
+          "label": "Script only",
+          "description": "Shares your request and this script."
+        },
+        "scriptAndOutput": {
+          "label": "Script and console output",
+          "description": "Also shares the console output from the last run."
+        },
+        "anonymizedNetwork": {
+          "label": "Script and anonymized network",
+          "description": "Also shares your network, without labels, custom attributes or coordinates."
+        },
+        "fullNetwork": {
+          "label": "Script and full network",
+          "description": "Also shares your whole network."
+        }
+      },
+      "failures": {
+        "signedOut": {
+          "title": "You're signed out",
+          "description": "Sign in again, then send your request."
+        },
+        "notEnabled": {
+          "title": "The assistant isn't enabled for your account",
+          "description": "Contact support to get access."
+        },
+        "limitReached": {
+          "title": "You've used all your assistant credit",
+          "description": "Contact support to add more."
+        },
+        "tooLong": {
+          "title": "This request is too long",
+          "description": "Shorten your message or the script, then try again."
+        },
+        "answerTooLong": {
+          "title": "The answer was too long",
+          "description": "Ask for less at once, or split the request into smaller steps."
+        },
+        "unavailable": {
+          "title": "We couldn't write the script",
+          "description": "Try again. If the error persists, contact support."
+        }
+      },
+      "syntaxError": {
+        "title": "This script has a syntax error",
+        "description": "Line {{1}}, column {{2}}. Describe the fix, or edit the script."
       }
     }
   },
@@ -536,7 +628,15 @@
   "values": "Values",
   "count": "Count",
   "status": "Status",
-  "simulationStatus": "Simulation status",
+  "simulationStatus": {
+    "ready": "Ready",
+    "running": "Running",
+    "success": "Success",
+    "failure": "Failed",
+    "warning": "Warning",
+    "stopped": "Stopped",
+    "outdated": "Outdated"
+  },
   "actualStatus": "Actual status",
   "statusOpen": "Open",
   "statusClosed": "Closed",
@@ -618,15 +718,6 @@
   "simulation": "Simulation",
   "simulationReport": "Simulation report",
   "simulationReadyToRun": "Ready to run",
-  "simulationStatus": {
-    "ready": "Ready",
-    "running": "Running",
-    "success": "Success",
-    "failure": "Failed",
-    "warning": "Warning",
-    "stopped": "Stopped",
-    "outdated": "Outdated"
-  },
   "modelSettings": {
     "title": "Model settings",
     "close": "Close model settings",
@@ -1502,7 +1593,8 @@
       "tankLevels": "Start/stop at tank level",
       "offAbove": "Off above",
       "onBelow": "On below",
-      "controlledByPump": "Controlled by pump {{1}}"
+      "controlledByPump": "Controlled by pump {{1}}",
+      "title": "Variable speed"
     },
     "flowModulating": {
       "type": "Flow modulated",
@@ -1513,6 +1605,12 @@
       "outletOfThisValve": "{{1}} (outlet of this valve)",
       "addPoint": "Add point",
       "setByControl": "Set by control"
+    },
+    "fixedSpeed": "Fixed speed",
+    "levelOpening": {
+      "open": "Open",
+      "closed": "Closed",
+      "continuous": "Continuous regulation"
     }
   },
   "demandMultiplier": "Demand multiplier",
@@ -1943,7 +2041,49 @@
         "customerPointConnected": "Customer point disconnected",
         "valveTargetNodeActive": "PRV target node must be active",
         "pumpVariableSpeedDischargeNotBackfeeding": "Variable speed pump must not feed back into itself",
-        "pumpVariableSpeedFlowTargetSameDirection": "Variable speed pump flow target must follow the pump's direction"
+        "pumpVariableSpeedFlowTargetSameDirection": "Variable speed pump flow target must follow the pump's direction",
+        "pipeMaterialValidEntries": "Pipe material roughness entries in the pipe library are invalid",
+        "valveLevelOpeningControlOpenBelowClose": "Level-based control open level must be below the close level",
+        "valveLevelOpeningControlWithinTankLevels": "Level-based control levels should be within the tank's minimum and maximum levels",
+        "valveLevelOpeningTankActive": "Level-based control target tank must be active",
+        "pumpLevelSettingControlOnBelowOff": "Level-based control on level must be below the off level",
+        "pumpLevelSettingControlOnSpeedNonNegative": "Level-based control on speed must be zero or greater",
+        "pumpLevelSettingControlWithinTankLevels": "Level-based control levels should be within the tank's minimum and maximum levels",
+        "pumpTimedSettingStepsTimesInSequence": "Time-based control step times must be in order",
+        "pumpTimedSettingStepsSpeedsNonNegative": "Time-based control step speeds must be zero or greater",
+        "pumpTimedSettingStepsTimesDistinct": "Time-based control steps should not share a time",
+        "pumpVariableSpeedScheduleTimesInSequence": "Variable speed pump schedule times must be in order",
+        "pumpVariableSpeedSchedulePressureTargetsPositive": "Variable speed pump schedule pressure targets must be greater than zero",
+        "pumpVariableSpeedScheduleTimesDistinct": "Variable speed pump schedule entries should not share a time",
+        "pumpVariableSpeedPressureTargetValuePositive": "Variable speed pump pressure target must be greater than zero",
+        "pumpVariableSpeedMinSpeedNonNegative": "Variable speed pump minimum speed must be zero or greater",
+        "pumpVariableSpeedMaxSpeedPositive": "Variable speed pump maximum speed must be greater than zero",
+        "pumpVariableSpeedTankLevelSettingOnBelowOff": "Variable speed pump start/stop tank on level must be below the off level",
+        "pumpVariableSpeedTankLevelSettingWithinTankLevels": "Variable speed pump start/stop levels should be within the tank's minimum and maximum levels",
+        "pumpEfficiencyCurveIdValid": "Pump efficiency curve points are invalid",
+        "tankVolumeCurveIdValid": "Tank volume curve points are invalid",
+        "valveCurveIdValid": "Valve curve points are invalid"
+      }
+    },
+    "topologyChecks": {
+      "title": "Topology checks",
+      "description": "Find pumps and valves in potential flow loops, and junctions without supply",
+      "summary_zero": "No issues found",
+      "summary_one": "1 issue found",
+      "summary_other": "{{count}} issues found",
+      "emptyMessage": "No topology issues found",
+      "affectedCount_one": "1 asset affected",
+      "affectedCount_other": "{{count}} assets affected",
+      "groupLabel": "{{1}} ({{2}})",
+      "junctionsCount_one": "1 junction",
+      "junctionsCount_other": "{{count}} junctions",
+      "linkAndMore": "{{1}} and {{2}} more",
+      "recirculationCausedBy": "Click an asset to select it and the flow loop causing the recirculation",
+      "interruptionCausedBy": "Grouped by the link interrupting supply. Click to select it with affected junctions",
+      "rule": {
+        "pumpFeedingItself": "Recirculating pumps",
+        "valveFeedingItself": "Recirculating valves",
+        "junctionWithoutSupply": "Junctions without supply"
       }
     }
   },
@@ -2613,5 +2753,144 @@
       "invalidNumber": "Enter finite numeric values."
     },
     "energyEfficiencyLimit": "Theoretical efficiency can reach 0%. EPANET uses a minimum efficiency of 1% for energy calculations."
+  },
+  "copied": "Copied",
+  "createProject": "Create project",
+  "recommended": "recommended",
+  "welcomeModelBuild": {
+    "signInNote": "Building from GIS needs a free account. Free accounts get the basic model builder.",
+    "signIn": "Sign in",
+    "newBuild": "New build",
+    "untitledBuild": "Untitled build",
+    "unitSystem": "Unit system",
+    "usCustomary": "US customary"
+  },
+  "recents": "Recents",
+  "madeBy": "By",
+  "legendCollapsed": "Show legend",
+  "alertExportInpLsxLevelOpeningValves": "Level-based valves with continuous regulation",
+  "signUpToUnlockResolution": "Register to unlock high resolution satellite images.",
+  "continueWithLowResolution": "Continue with low resolution",
+  "scriptingAssistantItem": "Scripting assistant",
+  "sensorData": {
+    "menuEntry": "Sensor data",
+    "panel": {
+      "title": "Sensors",
+      "sensor": "Sensor",
+      "asset": "Asset",
+      "parameter": "Parameter",
+      "emptyTitle": "No sensor data",
+      "emptyDescription": "Import sensor readings from {{1}} to compare them with the simulation.",
+      "notInScenario": "Not in current scenario"
+    },
+    "paywall": {
+      "title": "Upgrade to import sensor data",
+      "description1": "Import the readings from your field sensors and see them next to your simulation results.",
+      "description2": "Compare measured and simulated values for any asset to check how well your model matches reality.",
+      "plans": "Sensor data import is available on paid plans.",
+      "trial": "Sensor data import is a paid feature. Activate your free trial to get full access for 14 days—no credit card required."
+    },
+    "import": {
+      "title": "Import sensor data",
+      "importAction": "Import",
+      "removeFile": "Remove file",
+      "files": {
+        "title": "Files",
+        "add": "Add",
+        "select": "Select files",
+        "empty": "Add files to check their sensors before importing",
+        "reading": "Reading…",
+        "sensors_one": "{{count}} sensor",
+        "sensors_other": "{{count}} sensors",
+        "sensorsHeading": "Sensors",
+        "all": "All files"
+      },
+      "sessionNote": "Sensor data is kept for this session only. It is not saved in the project file.",
+      "format": {
+        "title": "File format",
+        "show": "See the expected format",
+        "optional": "The type row is optional. The asset defaults to the sensor name.",
+        "readingTimes": "Times count from the start of the simulation, as hh:mm or hh:mm:ss. A time more than 12 hours earlier than the row above, such as 00:00 after 23:45, starts the next day. A date and time also works, day or month first: only the time is kept, plus 24 hours for each day after the first. Leave a cell blank when there is no reading. Readings in project units.",
+        "downloadTemplate": "Download template"
+      },
+      "preview": {
+        "sensor": "Sensor",
+        "parameter": "Parameter",
+        "asset": "Asset",
+        "previewMore": "... and {{1}} more"
+      },
+      "warningDialog": {
+        "explain": "Your current sensor data will be deleted and replaced with the sensors from your new import.",
+        "question": "Are you sure you want to proceed?",
+        "deleteAndImport": "Delete and import"
+      },
+      "toast": {
+        "title": "Sensor data imported",
+        "imported_one": "{{count}} sensor imported",
+        "imported_other": "{{count}} sensors imported",
+        "importedAndSkipped_one": "{{count}} sensor imported, {{1}} skipped",
+        "importedAndSkipped_other": "{{count}} sensors imported, {{1}} skipped"
+      },
+      "readyToImport": "Ready to import",
+      "readyWithWarnings": "Ready to import, with warnings",
+      "issuesFound": "Found issues in the file",
+      "nothingToImport": "No sensors can be imported",
+      "added": "{{1}} to import",
+      "ignored": "{{1}} skipped",
+      "issues": "Issues",
+      "atColumn": "{{1}} (column {{2}})",
+      "atColumns": "{{1}} (columns {{2}})",
+      "andMoreColumns": "{{1}} and {{2}} more",
+      "atRow": "{{1}} (row {{2}})",
+      "atRows": "{{1}} (rows {{2}})",
+      "andMoreRows": "{{1}} and {{2}} more",
+      "unknownHeaderRow": "Unrecognized label \"{{1}}\" in the first column. Use one of: {{2}}. Row ignored",
+      "repeatedHeaderRow": "\"{{1}}\" appears more than once in the first column. Only the first row is used",
+      "missingName": "Missing sensor name. Sensor skipped",
+      "duplicateName": "Duplicate sensor name. Later columns skipped",
+      "noReadings": "No readings. Sensor skipped",
+      "readingNotANumber": "Reading is not a number. Read as no reading",
+      "missingTime": "No time. Rows skipped",
+      "unrecognizedTime": "Time not recognized. Use hh:mm, hh:mm:ss or a date and time. Rows skipped",
+      "impossibleTime": "Date or time that does not exist. Rows skipped",
+      "mixedDateOrder": "Dates are day first on some rows and month first on others. Rows skipped",
+      "timeNotIncreasing": "Time is not later than the row above. Rows skipped",
+      "assetNotFound": "Asset not found in the model. Sensor skipped",
+      "invalidAssetType": "Unknown asset type. Accepted: {{1}}. Type ignored",
+      "assetTypeMismatch": "No asset of that type has this label. Sensor skipped",
+      "missingParameter": "Missing parameter. Sensor skipped",
+      "unsupportedParameter": "Parameter not supported by the asset. Accepted for {{1}}. Sensor skipped",
+      "ambiguousAsset": "A node and a link share this label. Add a \"type\" row to say which. Sensor skipped",
+      "duplicateSensorOnAsset": "Asset already has a sensor for this parameter. Sensor skipped",
+      "repeatedSensor": "A sensor with this name was already read from {{1}}. Sensor skipped",
+      "readingsEndEarly": "Readings end before the simulation does. Sensors imported anyway",
+      "notAValidSensorFile": "Not a sensor data file.",
+      "missingSensorRow": "Couldn't find the sensor names. Put them in a row labeled \"sensor\" in the first column. Labels found: {{1}}.",
+      "unsupportedFormat": "Only .csv and .xlsx files can be imported",
+      "unreadableFile": "The selected file could not be read.",
+      "zipTooDeep": "Zip files more than one level inside another zip are not opened"
+    }
+  },
+  "mapThemes": {
+    "symbology": "Symbology",
+    "mapData": "Map data",
+    "theme": "Theme",
+    "defaultTheme": "Default",
+    "unsavedTheme": "Unsaved theme",
+    "actions": "Theme actions",
+    "saveAsNew": "Save as new theme…",
+    "saveChanges": "Save changes",
+    "updateTheme": "Update “{{1}}”",
+    "discardChanges": "Discard changes",
+    "duplicate": "Duplicate…",
+    "rename": "Rename…",
+    "delete": "Delete…",
+    "saveAsNewTitle": "Save as new theme",
+    "duplicateTitle": "Duplicate theme",
+    "renameTitle": "Rename theme",
+    "deleteTitle": "Delete theme",
+    "deleteDescription": "The “{{1}}” theme will be deleted.",
+    "newThemeName": "New theme",
+    "copyName": "{{1}} copy"
   }
 }

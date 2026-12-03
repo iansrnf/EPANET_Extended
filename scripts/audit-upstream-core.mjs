@@ -16,6 +16,13 @@ if (!sourceArgument) {
 }
 
 const source = resolve(sourceArgument);
+const maintenanceContext = JSON.parse(
+  readFileSync(
+    resolve(destination, "scripts/upstream-core-baseline.json"),
+    "utf8",
+  ),
+);
+const baselineSourceHead = process.argv[4] ?? maintenanceContext.sourceHead;
 const reportPath = resolve(
   destination,
   process.argv[3] ?? "logs/upstream-core-audit.json",
@@ -80,12 +87,30 @@ const report = {
   sourceWorkingChanges: git(source, ["status", "--short"]).trim(),
   destination,
   destinationHead: git(destination, ["rev-parse", "HEAD"]).trim(),
+  baselineSourceHead,
+  maintenanceContext,
+  upstreamChangesSinceBaseline: git(source, [
+    "diff",
+    "--name-status",
+    "--no-renames",
+    `${baselineSourceHead}..HEAD`,
+    "--",
+    "apps/app/src",
+    "apps/app/app",
+    "apps/app/public/locales/en/translation.json",
+    "libs",
+  ]).trim(),
   matchingFiles,
   differences,
   destinationOnly,
-  recentSourceCommits: git(source, ["log", "-150", "--format=%H%x09%aI%x09%s"])
+  recentSourceCommits: git(source, [
+    "log",
+    `${baselineSourceHead}..HEAD`,
+    "--format=%H%x09%aI%x09%s",
+  ])
     .trim()
     .split("\n")
+    .filter(Boolean)
     .map((line) => {
       const [commit, date, ...subject] = line.split("\t");
       return { commit, date, subject: subject.join("\t") };
@@ -110,6 +135,7 @@ function git(repository, args) {
       ...args,
     ],
     {
+      cwd: repository,
       encoding: "utf8",
       maxBuffer: 32 * 1024 * 1024,
     },

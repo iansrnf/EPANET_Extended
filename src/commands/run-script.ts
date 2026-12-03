@@ -1,4 +1,10 @@
-import { useSetAtom, useStore, type Getter } from "jotai";
+import {
+  canKeepScriptSimulation,
+  clearScriptRun,
+  createScriptSimulationRunner,
+  type ScriptSimulationRecord,
+} from "src/lib/scripting/simulation-run";
+import { useAtomValue, useSetAtom, useStore, type Getter } from "jotai";
 import { useCallback, useContext, useRef } from "react";
 import { ChangeSet } from "@epanet-js/change-set";
 import { Just } from "purify-ts/Maybe";
@@ -16,8 +22,12 @@ import { MapContext } from "src/map";
 import { useZoomTo } from "src/hooks/use-zoom-to";
 import { usePermissions } from "src/hooks/use-permissions";
 import { useFeatureFlag } from "src/hooks/use-feature-flags";
+import { useScriptingDocs } from "src/hooks/use-scripting-docs";
 import { useFeatureLock } from "src/components/form/paywall";
-import { useIsEditionBlocked } from "src/hooks/use-is-edition-blocked";
+import {
+  useEditionBlock,
+  type EditionBlock,
+} from "src/hooks/use-is-edition-blocked";
 import { useModelTransaction } from "src/hooks/persistence/use-model-transaction";
 import { useUserTracking } from "src/infra/user-tracking";
 import { useCreateSelectionSet } from "src/commands/selection-sets";
@@ -31,7 +41,11 @@ import {
   type SimulationSettings,
 } from "src/simulation/simulation-settings";
 import { dialogAtom } from "src/state/dialog";
-import { hasScenariosAtom } from "src/state/scenarios";
+import { hasScenariosAtom, worktreeAtom } from "src/state/scenarios";
+import { cancelSimulation } from "src/simulation";
+import { getSimulationClockTime } from "src/lib/simulation-clock-time";
+import { simulationStartDateTimeAtom } from "src/state/simulation-timeline";
+import { captureError } from "src/infra/error-tracking";
 import {
   currentFileNameAtom,
   inpFileInfoAtom,
@@ -41,6 +55,7 @@ import {
 import {
   simulationDerivedAtom,
   simulationSettingsDerivedAtom,
+  simulationSourceIdDerivedAtom,
   stagingModelDerivedAtom,
 } from "src/state/derived-branch-state";
 import { modelFactoriesAtom } from "src/state/model-factories";
@@ -54,13 +69,18 @@ import {
   type ScriptRunState,
 } from "src/state/scripts";
 import { selectionAtom } from "src/state/selection";
-import { simulationStepAtom } from "src/state/simulation";
+import {
+  isScriptSimulatingAtom,
+  simulationStepAtom,
+} from "src/state/simulation";
 import {
   bookmarksAtom,
   selectionSetGroupsAtom,
   selectionSetsAtom,
 } from "src/state/collections";
 import { useShowScriptOutput } from "./show-script-output";
+import { useRecordSimulationRun } from "src/hooks/use-record-simulation-run";
+import { useElevations } from "src/hooks/use-elevations";
 
 const MAX_CONSOLE_LINES = 1000;
 const EPANET_DEFAULT_TRIALS = 200;
@@ -76,16 +96,20 @@ export const useRunScript = () => {
   const { canManageCollections, canRunScripts } = usePermissions();
   const { openPaywall } = useFeatureLock("runScripts");
   const userTracking = useUserTracking();
-  const isScriptResultsOn = useFeatureFlag("FLAG_SCRIPT_RESULTS");
-  const isScriptEditsOn = useFeatureFlag("FLAG_SCRIPT_EDITS");
   const isDeleteZoneOn = useFeatureFlag("FLAG_DELETE_ZONE");
+  const { fetchElevations } = useElevations(
+    useAtomValue(projectSettingsAtom).units.elevation,
+  );
+  const { candidate } = useScriptingDocs();
+  const isInpBufferOn = useFeatureFlag("FLAG_INP_BUFFER");
   const { transact } = useModelTransaction();
-  const isEditionBlocked = useIsEditionBlocked();
-  const isEditionBlockedRef = useRef(isEditionBlocked);
-  isEditionBlockedRef.current = isEditionBlocked;
+  const editionBlock = useEditionBlock();
+  const editionBlockRef = useRef(editionBlock);
+  editionBlockRef.current = editionBlock;
   const createSelectionSet = useCreateSelectionSet();
   const { transact: saveBookmarks } = useBookmarksTransaction();
   const showScriptOutput = useShowScriptOutput();
+  const recordSimulationRun = useRecordSimulationRun();
 
   const currentViewport = useCallback((): ScriptViewport | null => {
     const bounds = map?.map.getBounds();
@@ -100,31 +124,36 @@ export const useRunScript = () => {
   }, [map]);
 
   const applyEdits = useCallback(
-    (edits: Uint8Array, modelVersion: string): boolean => {
+    (
+      edits: Uint8Array,
+      modelVersion: string,
+    ): "refused" | "rejected" | "applied" => {
       const isModelUnchanged =
         store.get(stagingModelDerivedAtom).version === modelVersion;
-      if (isEditionBlockedRef.current || !isModelUnchanged) {
+      if (editionBlockRef.current !== null || !isModelUnchanged) {
         setDialog({ type: "changeNotApplied" });
-        return false;
+        return "refused";
       }
       const changeSet = ChangeSet.fromBytes(edits);
       observeIdentifiers(store.get(modelFactoriesAtom), changeSet);
-      if (!transact(() => changeSet)) return false;
+      const isApplied = transact(() => changeSet) !== null;
       setSelection(
         withoutDeletedZones(
           store.get(selectionAtom),
           store.get(stagingModelDerivedAtom).zones,
         ),
       );
-      return true;
+      return isApplied ? "applied" : "rejected";
     },
     [store, setDialog, setSelection, transact],
   );
 
   const applyOutcome = useCallback(
-    (outcome: ScriptRunOutcome, modelVersion: string) => {
-      if (outcome.status !== "success") return;
-      if (outcome.edits && !applyEdits(outcome.edits, modelVersion)) return;
+    (outcome: ScriptRunOutcome, modelVersion: string): boolean => {
+      if (outcome.status !== "success") return false;
+      const editsApplied =
+        outcome.edits && applyEdits(outcome.edits, modelVersion);
+      if (editsApplied === "refused") return false;
       const { assets, customerPoints } = store.get(stagingModelDerivedAtom);
       const existing = ({ assetIds, customerPointIds }: ScriptTargets) =>
         USelection.fromIds(
@@ -158,6 +187,7 @@ export const useRunScript = () => {
           ]);
         }
       }
+      return editsApplied !== "rejected";
     },
     [
       store,
@@ -170,6 +200,58 @@ export const useRunScript = () => {
     ],
   );
 
+  const keepScriptRun = useCallback(
+    async (
+      run: ScriptSimulationRecord,
+      script: {
+        areEditsInModel: boolean;
+        hasEdits: boolean;
+        modelVersion: string;
+        simulationSettings: SimulationSettings;
+      },
+    ): Promise<boolean> => {
+      const isCurrent = () =>
+        canKeepScriptSimulation(
+          run,
+          {
+            ...script,
+            settingsVersion: script.simulationSettings.version,
+          },
+          {
+            modelVersion: store.get(stagingModelDerivedAtom).version,
+            settingsVersion: store.get(simulationSettingsDerivedAtom).version,
+            startTimestamp: store.get(simulationStartDateTimeAtom),
+            scenarioKey: store.get(worktreeAtom).activeBranchId,
+            isSimulationRunning:
+              store.get(simulationDerivedAtom).status === "running",
+          },
+        );
+      if (isCurrent()) {
+        const previous = store.get(simulationDerivedAtom);
+        try {
+          const recorded = await recordSimulationRun({
+            ...run,
+            modelVersion: store.get(stagingModelDerivedAtom).version,
+            simulationSettings: script.simulationSettings,
+            previousReader:
+              "epsResultsReader" in previous
+                ? previous.epsResultsReader
+                : undefined,
+            previousSourceId: store.get(simulationSourceIdDerivedAtom),
+            expectedSimulation: previous,
+            shouldRecord: isCurrent,
+          });
+          if (recorded !== null) return true;
+        } catch (error) {
+          captureError(error as Error);
+        }
+      }
+      await clearScriptRun(run);
+      return false;
+    },
+    [store, recordSimulationRun],
+  );
+
   return useCallback(
     (
       {
@@ -178,12 +260,14 @@ export const useRunScript = () => {
         paywalled,
         exampleId,
         draft,
+        writtenByAssistant,
       }: {
         name: string;
         source: string;
         paywalled: boolean;
         exampleId: string | null;
         draft: ScriptDraft;
+        writtenByAssistant: boolean;
       },
       trigger: "editor" | "list" | "shortcut",
     ) => {
@@ -198,11 +282,21 @@ export const useRunScript = () => {
         isExample: exampleId !== null,
         exampleId: exampleId ?? "",
         isDemoNetwork: store.get(isDemoNetworkAtom),
+        writtenByAssistant,
       });
       if (paywalled && !canRunScripts) return openPaywall();
 
       const updateRun = (update: (run: ScriptRunState) => ScriptRunState) =>
         setRun((run) => run && update(run));
+
+      const addLine = (line: ScriptConsoleLine) =>
+        updateRun((run) => ({
+          ...run,
+          lines:
+            run.lines.length >= MAX_CONSOLE_LINES
+              ? [...run.lines.slice(1), line]
+              : [...run.lines, line],
+        }));
 
       let consoleLinesCount = 0;
       const onEvent = (event: ScriptEvent) => {
@@ -215,20 +309,18 @@ export const useRunScript = () => {
           return;
         }
         consoleLinesCount++;
-        const line: ScriptConsoleLine =
+        addLine(
           event.type === "console"
             ? { type: "text", level: event.level, text: event.text }
-            : { type: "table", columns: event.columns, rows: event.rows };
-        updateRun((run) => ({
-          ...run,
-          lines:
-            run.lines.length >= MAX_CONSOLE_LINES
-              ? [...run.lines.slice(1), line]
-              : [...run.lines, line],
-        }));
+            : { type: "table", columns: event.columns, rows: event.rows },
+        );
       };
 
       const model = store.get(stagingModelDerivedAtom);
+      const simulationSettings = store.get(simulationSettingsDerivedAtom);
+      const startTimestamp = store.get(simulationStartDateTimeAtom);
+      const scriptRuns = new Map<string, ScriptSimulationRecord>();
+      let isFinished = false;
       const handle = scripting.startScriptRun({
         source,
         model,
@@ -247,19 +339,34 @@ export const useRunScript = () => {
           })),
         viewport: currentViewport(),
         project: scriptProjectOf(store.get),
-        simulation: scriptSimulationOf(
-          store.get(simulationSettingsDerivedAtom),
-        ),
+        simulation: scriptSimulationOf(simulationSettings),
         inp: {
-          simulationSettings: store.get(simulationSettingsDerivedAtom),
+          simulationSettings,
           projection: store.get(projectSettingsAtom).projection,
+          isInpBufferOn,
+          startClockTime: getSimulationClockTime(startTimestamp),
         },
-        lastResults: isScriptResultsOn
-          ? { isOn: true, value: lastResultsOf(store.get) }
-          : { isOn: false },
-        isEditsOn: isScriptEditsOn,
+        lastResults: lastResultsOf(store.get),
         hasScenarios: store.get(hasScenariosAtom),
         isDeleteZoneOn,
+        candidate,
+        editsBlockedReason:
+          editionBlockRef.current && EDITS_BLOCKED[editionBlockRef.current],
+        pipeDefaults: pipeDefaultsOf(store.get(projectSettingsAtom)),
+        simulate: createScriptSimulationRunner({
+          runQuality: simulationSettings.qualitySimulationType !== "none",
+          startTimestamp,
+          runs: scriptRuns,
+          isFinished: () => isFinished,
+          isSimulationRunning: () =>
+            store.get(isScriptSimulatingAtom) ||
+            store.get(simulationDerivedAtom).status === "running",
+          setSimulating: (isSimulating) =>
+            store.set(isScriptSimulatingAtom, isSimulating),
+          scenarioKey: () => store.get(worktreeAtom).activeBranchId,
+        }),
+        fetchElevations: (positions) =>
+          fetchElevations(positions.map(([lng, lat]) => ({ lng, lat }))),
         onEvent,
       });
       const startedAt = performance.now();
@@ -273,38 +380,97 @@ export const useRunScript = () => {
         outcome: null,
         startedAt,
         finishedAt: null,
-        cancel: handle.cancel,
+        cancel: () => {
+          if (store.get(isScriptSimulatingAtom)) cancelSimulation();
+          handle.cancel();
+        },
       });
       setDialog({ type: "scriptRun" });
       showScriptOutput();
 
-      void handle.finished.then((outcome) => {
-        const finishedAt = performance.now();
-        updateRun((run) => ({
-          ...run,
-          status: "finished",
-          outcome,
-          finishedAt,
-        }));
-        applyOutcome(outcome, model.version);
-        if (store.get(dialogAtom)?.type === "scriptRun") setDialog(null);
-        showScriptOutput();
-        const success = outcome.status === "success" ? outcome : null;
-        userTracking.capture({
-          name: "script.runFinished",
-          scriptName: name,
-          status: outcome.status,
-          durationMs: Math.round(finishedAt - startedAt),
-          isExample: exampleId !== null,
-          errorName: outcome.status === "error" ? outcome.error.name : "",
-          consoleLinesCount,
-          attachmentsCount: success?.attachments.length ?? 0,
-          selectionSetsCount: success?.selectionSets.length ?? 0,
-          bookmarksCount: success?.bookmarks.length ?? 0,
-          appliedSelection: success?.selection != null,
-          zoomed: success?.zoomTo != null,
+      void handle.finished
+        .then((outcome) => {
+          isFinished = true;
+          const finishedAt = performance.now();
+          updateRun((run) => ({
+            ...run,
+            status: "finished",
+            outcome,
+            finishedAt,
+          }));
+          const areEditsInModel = applyOutcome(outcome, model.version);
+          const currentRun =
+            outcome.status === "success" && outcome.currentRunId
+              ? scriptRuns.get(outcome.currentRunId)
+              : undefined;
+          for (const run of scriptRuns.values()) {
+            if (run !== currentRun) void clearScriptRun(run);
+          }
+          if (currentRun) {
+            void keepScriptRun(currentRun, {
+              areEditsInModel,
+              hasEdits: outcome.status === "success" && outcome.edits !== null,
+              modelVersion: model.version,
+              simulationSettings,
+            }).then((isKept) =>
+              addLine(
+                isKept
+                  ? {
+                      type: "text",
+                      level: "log",
+                      text: "The app's simulation results now show this script's last run.",
+                    }
+                  : {
+                      type: "text",
+                      level: "warn",
+                      text: "This script's last run was not kept as the app's simulation results: the network, the simulation settings or the scenario changed while the script ran.",
+                    },
+              ),
+            );
+          }
+          if (store.get(dialogAtom)?.type === "scriptRun") setDialog(null);
+          showScriptOutput();
+          const success = outcome.status === "success" ? outcome : null;
+          userTracking.capture({
+            name: "script.runFinished",
+            scriptName: name,
+            status: outcome.status,
+            durationMs: Math.round(finishedAt - startedAt),
+            isExample: exampleId !== null,
+            writtenByAssistant,
+            errorName: outcome.status === "error" ? outcome.error.name : "",
+            consoleLinesCount,
+            attachmentsCount: success?.attachments.length ?? 0,
+            selectionSetsCount: success?.selectionSets.length ?? 0,
+            bookmarksCount: success?.bookmarks.length ?? 0,
+            appliedSelection: success?.selection != null,
+            zoomed: success?.zoomTo != null,
+            simulationsCount: scriptRuns.size,
+          });
+        })
+        .catch((error: unknown) => {
+          isFinished = true;
+          if (store.get(isScriptSimulatingAtom)) cancelSimulation();
+          for (const run of scriptRuns.values()) void clearScriptRun(run);
+          const failure =
+            error instanceof Error ? error : new Error(String(error));
+          captureError(failure);
+          updateRun((run) => ({
+            ...run,
+            status: "finished",
+            finishedAt: performance.now(),
+            outcome: {
+              status: "error",
+              error: {
+                name: failure.name,
+                message: failure.message,
+                line: null,
+              },
+            },
+          }));
+          if (store.get(dialogAtom)?.type === "scriptRun") setDialog(null);
+          showScriptOutput();
         });
-      });
     },
     [
       store,
@@ -315,12 +481,25 @@ export const useRunScript = () => {
       userTracking,
       canRunScripts,
       openPaywall,
-      isScriptResultsOn,
-      isScriptEditsOn,
       isDeleteZoneOn,
+      candidate,
+      fetchElevations,
+      isInpBufferOn,
       showScriptOutput,
+      keepScriptRun,
     ],
   );
+};
+
+const EDITS_BLOCKED: Record<EditionBlock, string> = {
+  branchLocked:
+    "This script cannot change Main while the project has scenarios. Switch to a scenario and run it again.",
+  playing:
+    "This script cannot change the network while the simulation is playing. Stop the playback and run it again.",
+  historyPending:
+    "This script cannot change the network while an undo or redo is in progress. Run it again.",
+  scenarioReadOnly:
+    "This script cannot change this scenario because it is read-only on your plan.",
 };
 
 const withoutDeletedZones = (selection: Sel, zones: Zones): Sel =>
@@ -417,6 +596,11 @@ const scriptSimulationOf = (
   energyGlobalPatternId: settings.energyGlobalPatternId,
   energyDemandCharge: settings.energyDemandCharge,
   statusReport: settings.statusReport,
+});
+
+const pipeDefaultsOf = ({ defaults }: ProjectSettings) => ({
+  diameter: defaults.pipe.diameter ?? null,
+  roughness: defaults.pipe.roughness ?? null,
 });
 
 const unitSystemOf = (units: ProjectSettings["units"]): string => {

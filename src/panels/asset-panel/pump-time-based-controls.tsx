@@ -1,5 +1,5 @@
 import { useCallback, useMemo } from "react";
-import { numericChecks } from "src/lib/model-attributes-validation";
+import { isTimeInSequenceAt, numericChecks } from "@epanet-js/hydraulic-model";
 import {
   PumpStatus,
   pumpStatuses,
@@ -66,13 +66,14 @@ export const PumpTimeBasedControls = ({
   );
 
   const isTimeInSequence = useCallback(
-    (value: number, rowIndex: number) => {
-      const prev = rowIndex > 0 ? data[rowIndex - 1].time : -Infinity;
-      const next =
-        rowIndex < data.length - 1 ? data[rowIndex + 1].time : Infinity;
-      return value >= prev && value <= next;
-    },
-    [data],
+    (value: number, rowIndex: number) =>
+      rowIndex === 0 ||
+      isTimeInSequenceAt(
+        steps.map((step) => step.time),
+        rowIndex - 1,
+        value,
+      ),
+    [steps],
   );
 
   const columns: GridColumn<ControlStep>[] = useMemo(
@@ -83,6 +84,7 @@ export const PumpTimeBasedControls = ({
         emptyValue: 0,
         isReadOnly: (rowIndex) => rowIndex === 0,
         validate: isTimeInSequence,
+        commitInvalidValues: true,
       }),
       filterableSelectColumn<PumpStatus, ControlStep>("status", {
         header: translate("status"),
@@ -95,7 +97,9 @@ export const PumpTimeBasedControls = ({
       floatColumn("setting", {
         header: translate("speed"),
         size: 80,
-        validate: numericChecks.positive,
+        validate: numericChecks.nonNegative,
+        commitInvalidValues: true,
+        required: false,
         emptyValue: initialSpeed,
         isReadOnly: (rowIndex) =>
           rowIndex === 0 || data[rowIndex]?.status === "off",

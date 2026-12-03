@@ -48,6 +48,10 @@ const getApiHost = (): string => {
 const apiKey = process.env.NEXT_PUBLIC_POSTHOG_KEY as string;
 const options = {
   api_host: getApiHost(),
+  rewriteRequestPath: (url: URL) => {
+    url.pathname = url.pathname.replace("/i/i/v0/e/", "/i/q7");
+    return url;
+  },
 };
 
 export const isPosthogConfigured = !!apiKey;
@@ -418,7 +422,7 @@ export type ConvertModelStarted = {
   name: "convertModel.started";
   source: string;
   vendor: ConverterVendor;
-  canImportSynergi: boolean;
+  canImport: boolean;
 };
 
 export type ConvertModelCompleted = {
@@ -473,6 +477,8 @@ type DownloadErrorSeen = {
   name: "downloadError.seen";
 };
 
+export type NewModelSource = "welcome" | "toolbar" | "shortcut";
+
 type NewModelStarted = {
   name: "newModel.started";
   source: string;
@@ -480,6 +486,7 @@ type NewModelStarted = {
 
 type NewModelCompleted = {
   name: "newModel.completed";
+  source?: NewModelSource;
   units: keyof Presets;
   headlossFormula: HeadlossFormula;
   location: string;
@@ -500,6 +507,7 @@ type InpExported = {
   includesRemoteSetpointPrvs?: boolean;
   includesVariableSpeedPumps?: boolean;
   includesFlowModulatingValves?: boolean;
+  includesLevelOpeningValves?: boolean;
   scenariosCount: number;
 };
 
@@ -732,6 +740,7 @@ type ScriptRunStarted = {
   isExample: boolean;
   exampleId: string;
   isDemoNetwork: boolean;
+  writtenByAssistant: boolean;
 };
 
 type ScriptRunFinished = {
@@ -740,6 +749,7 @@ type ScriptRunFinished = {
   status: "success" | "error" | "cancelled";
   durationMs: number;
   isExample: boolean;
+  writtenByAssistant: boolean;
   errorName: string;
   consoleLinesCount: number;
   attachmentsCount: number;
@@ -747,6 +757,7 @@ type ScriptRunFinished = {
   bookmarksCount: number;
   appliedSelection: boolean;
   zoomed: boolean;
+  simulationsCount: number;
 };
 
 type ScriptSaved = {
@@ -784,6 +795,42 @@ type ScriptErrorLineOpened = {
   openedScript: boolean;
 };
 
+type ScriptComposerOpened = {
+  name: "script.composerOpened";
+};
+
+type ScriptComposerLeft = {
+  name: "script.composerLeft";
+  action: "writeMyself" | "back";
+  attemptsCount: number;
+};
+
+type ScriptAssistantUpgradeSeen = {
+  name: "script.assistantUpgradeSeen";
+  source: "composer" | "editor";
+};
+
+type ScriptAssistantUpgradeClicked = {
+  name: "script.assistantUpgradeClicked";
+  source: "composer" | "editor";
+};
+
+type ScriptGenerationRequested = {
+  name: "script.generationRequested";
+  kind: "write" | "update";
+  scope: string;
+  promptLength: number;
+};
+
+type ScriptGenerationFinished = {
+  name: "script.generationFinished";
+  kind: "write" | "update";
+  status: "written" | "failed" | "stopped";
+  reason: string;
+  syntax: "valid" | "repaired" | "invalid" | null;
+  durationMs: number;
+};
+
 type ScriptingApiVisited = {
   name: "scriptingApi.visited";
   source: "menu" | "editor";
@@ -807,7 +854,7 @@ type FoundersPartnerLinkVisited = {
 
 type SignInStarted = {
   name: "signIn.started";
-  source: "menu" | "scenarioSwitcher" | "exportScenario";
+  source: "menu" | "scenarioSwitcher" | "exportScenario" | "welcomeModelBuild";
 };
 
 type SignUpStarted = {
@@ -843,16 +890,54 @@ type LayerOpacityChanged = {
 
 type LanguageListOpened = {
   name: "languageList.opened";
+  source?: "menu" | "welcome";
 };
 
 type LanguageChanged = {
   name: "language.changed";
   language: string;
+  source?: "menu" | "welcome";
 };
 
 type ImportCustomerPointsStarted = {
   name: "importCustomerPoints.started";
   source: string;
+};
+
+type SensorDataImportStarted = {
+  name: "sensorData.importStarted";
+  source: string;
+};
+
+type SensorDataImported = {
+  name: "sensorData.imported";
+  sensorsCount: number;
+  replacedCount: number;
+  skippedCount: number;
+  parameterCounts: Record<string, number>;
+  hasTimingWarning: boolean;
+  filesCount?: number;
+  zipCount?: number;
+  issueCodes?: string[];
+};
+
+type SensorDataImportRefused = {
+  name: "sensorData.importRefused";
+  reason: string;
+};
+
+type SensorDataComparedWithSimulation = {
+  name: "sensorData.comparedWithSimulation";
+  source: "assetPanel" | "sensorsPanel";
+  assetType: string;
+  parameter: string;
+  alignment: string;
+};
+
+type SensorDataFilesRefused = {
+  name: "sensorData.filesRefused";
+  count: number;
+  reasons: string[];
 };
 
 type ImportZonesStarted = {
@@ -1082,26 +1167,6 @@ type ImportZonesCompleted = {
   mergedCount: number;
 };
 
-type ZoneVisibilityChanged = {
-  name: "map.zonesVisibility.changed";
-  visible: boolean;
-};
-
-type ZoneColorRuleChanged = {
-  name: "map.zonesColorRule.changed";
-  colorRule: string | null;
-};
-
-type ZoneDefaultColorChanged = {
-  name: "map.zonesDefaultColor.changed";
-  color: string;
-};
-
-type ZoneLabelRuleChanged = {
-  name: "map.zonesLabelRule.changed";
-  labelRule: string | null;
-};
-
 type EarlyAccessClickedGet = {
   name: "earlyAccess.clickedGet";
   source: "earlyAccessDialog";
@@ -1189,6 +1254,7 @@ type NetworkReviewChecked = {
     | "networkReview.proximityAnomalies.opened"
     | "networkReview.connectivityTrace.opened"
     | "networkReview.crossingPipes.opened"
+    | "networkReview.topologyChecks.opened"
     | "networkReview.modelAttributesValidation.opened";
 };
 
@@ -1199,6 +1265,13 @@ type NetworkReviewChanged =
         | "networkReview.connectivityTrace.changed"
         | "networkReview.crossingPipes.changed";
       count: number;
+    }
+  | {
+      name: "networkReview.topologyChecks.changed";
+      count: number;
+      recirculatingPumps: number;
+      recirculatingValves: number;
+      junctionGroupsWithoutSupply: number;
     }
   | {
       name: "networkReview.proximityAnomalies.changed";
@@ -1262,6 +1335,7 @@ type NetworkReviewBack = {
     | "networkReview.proximityAnomalies.back"
     | "networkReview.connectivityTrace.back"
     | "networkReview.crossingPipes.back"
+    | "networkReview.topologyChecks.back"
     | "networkReview.modelAttributesValidation.back";
   count: number;
 };
@@ -1529,7 +1603,74 @@ type CustomGraphPropertySelected = {
   numAssets: number;
 };
 
+export type MapThemeEditContext = {
+  isDefault: boolean;
+  hadUnsavedChanges: boolean;
+};
+
+type ColorGeometry = "node" | "link";
+
+export type RegenerateBreaksFrom = "default" | "currentStep" | "allSteps";
+
+export type MapThemeChange =
+  | { change: `${ColorGeometry}ColorBy`; value: string }
+  | { change: `${ColorGeometry}ColorRamp`; value: string; property: string }
+  | { change: `${ColorGeometry}ColorRampReversed`; property: string }
+  | {
+      change: `${ColorGeometry}ColorRangeMode`;
+      value: string;
+      property: string;
+    }
+  | {
+      change: `${ColorGeometry}ColorRangeIntervalCount`;
+      value: number;
+      property: string;
+    }
+  | {
+      change: `${ColorGeometry}ColorRangeIntervalColor`;
+      property: string;
+    }
+  | {
+      change: `${ColorGeometry}ColorRangeBreaksRegenerated`;
+      value: RegenerateBreaksFrom;
+      property: string;
+    }
+  | {
+      change: `${ColorGeometry}ColorRangeBreakValue`;
+      value: number;
+      property: string;
+    }
+  | {
+      change: `${ColorGeometry}ColorRangeBreakAdded`;
+      value: "start" | "end";
+      property: string;
+    }
+  | { change: `${ColorGeometry}ColorRangeBreakRemoved`; property: string }
+  | { change: `${ColorGeometry}DefaultColor` }
+  | { change: `${ColorGeometry}Label`; value: string }
+  | {
+      change: "nodeMinSize" | "nodeMaxSize" | "nodeMinVisibleZoom";
+      value: number;
+    }
+  | { change: "zoneVisibility" | "customerPointsVisibility"; value: boolean }
+  | { change: "zoneColorBy" | "zoneLabel"; value: string }
+  | { change: "zonePalette"; value: string }
+  | { change: "zoneDefaultColor" };
+
+type MapThemeChanged = { name: "mapTheme.changed" } & MapThemeChange &
+  MapThemeEditContext;
+
+type MapThemeRangeErrorSeen = {
+  name: "mapTheme.rangeError.seen";
+  property: string;
+  errorKey: string;
+  mode: string;
+  intervalCount: number;
+};
+
 export type UserEvent =
+  | MapThemeChanged
+  | MapThemeRangeErrorSeen
   | AssetCreated
   | AssetRedrawed
   | AssetRedrawStarted
@@ -1632,6 +1773,12 @@ export type UserEvent =
   | ScriptAttachmentsZipDownloaded
   | ScriptLogCopied
   | ScriptErrorLineOpened
+  | ScriptComposerOpened
+  | ScriptComposerLeft
+  | ScriptAssistantUpgradeSeen
+  | ScriptAssistantUpgradeClicked
+  | ScriptGenerationRequested
+  | ScriptGenerationFinished
   | RepoVisited
   | FoundersPartnerLinkVisited
   | SignUpStarted
@@ -1673,6 +1820,11 @@ export type UserEvent =
   | ImportZonesWarningDialogProceed
   | ImportZonesWarningDialogCancel
   | ImportZonesStarted
+  | SensorDataImportStarted
+  | SensorDataImported
+  | SensorDataImportRefused
+  | SensorDataFilesRefused
+  | SensorDataComparedWithSimulation
   | ImportZonesWizardNext
   | ImportZonesWizardBack
   | ImportZonesWizardCancel
@@ -1680,10 +1832,6 @@ export type UserEvent =
   | ImportZonesParseError
   | ImportZonesSelectLabel
   | ImportZonesCompleted
-  | ZoneVisibilityChanged
-  | ZoneColorRuleChanged
-  | ZoneDefaultColorChanged
-  | ZoneLabelRuleChanged
   | EarlyAccessClickedGet
   | CustomerPointsConnectStarted
   | CustomerPointsReconnectStarted
@@ -1760,49 +1908,6 @@ export type UserEvent =
       name: "elevationSource.elevationUnitChanged";
       oldValue: string;
       newValue: string;
-    }
-  | { name: "map.labels.shown"; type: string; subtype: string }
-  | { name: "map.labels.hidden"; type: string }
-  | { name: "map.customerPoints.shown" }
-  | { name: "map.customerPoints.hidden" }
-  | { name: "map.defaultColor.changed"; type: string }
-  | {
-      name: "map.nodeSize.changed";
-      property: "minSize" | "maxSize" | "minVisibleZoom";
-      oldValue: number;
-      newValue: number;
-    }
-  | {
-      name: "map.colorBy.changed";
-      type: string;
-      subtype: string;
-      property: string;
-    }
-  | { name: "map.colorRamp.changed"; rampName: string; property: string }
-  | { name: "map.colorRamp.reversed"; rampName: string; property: string }
-  | { name: "map.zonePalette.changed"; paletteName: string }
-  | { name: "colorRange.rangeMode.changed"; mode: string; property: string }
-  | {
-      name: "colorRange.classes.changed";
-      classesCount: number;
-      property: string;
-    }
-  | { name: "colorRange.break.updated"; breakValue: number; property: string }
-  | { name: "colorRange.break.prepended"; property: string }
-  | { name: "colorRange.break.appended"; property: string }
-  | { name: "colorRange.break.deleted"; property: string }
-  | { name: "colorRange.intervalColor.changed"; property: string }
-  | {
-      name: "colorRange.breaks.regenerated";
-      property: string;
-      mode: "default" | "step" | "all";
-    }
-  | {
-      name: "colorRange.rangeError.seen";
-      property: string;
-      errorKey: string;
-      mode: string;
-      classesCount: number;
     }
   | { name: "legend.clicked"; property: string }
   | { name: "layerLabelVisibility.changed"; visible: boolean; type: string }
@@ -1986,13 +2091,13 @@ export type UserEvent =
     }
   | {
       name: "dataTables.sorted";
-      type: Asset["type"] | "customerPoint" | "zone";
+      type: Asset["type"] | "customerPoint" | "zone" | "sensor";
       property: string;
       direction: "asc" | "desc";
     }
   | {
       name: "dataTables.selectedInMap";
-      type: Asset["type"] | "customerPoint" | "zone";
+      type: Asset["type"] | "customerPoint" | "zone" | "sensor";
       source: "cell-context" | "gutter-context";
       count: number;
     }
@@ -2126,7 +2231,66 @@ export type UserEvent =
   | ProjectFileTagChecked
   | SessionRecoveryFailed
   | SessionRecoveryDiscarded
-  | SessionRecoveryIgnored;
+  | SessionRecoveryIgnored
+  | ZoneVisibilityChanged
+  | ZoneColorRuleChanged
+  | ZoneDefaultColorChanged
+  | ZoneLabelRuleChanged
+  | { name: "map.labels.shown"; type: string; subtype: string }
+  | { name: "map.labels.hidden"; type: string }
+  | { name: "map.customerPoints.shown" }
+  | { name: "map.customerPoints.hidden" }
+  | { name: "map.defaultColor.changed"; type: string }
+  | {
+      name: "map.nodeSize.changed";
+      property: "minSize" | "maxSize" | "minVisibleZoom";
+      oldValue: number;
+      newValue: number;
+    }
+  | {
+      name: "map.colorBy.changed";
+      type: string;
+      subtype: string;
+      property: string;
+    }
+  | { name: "map.colorRamp.changed"; rampName: string; property: string }
+  | { name: "map.colorRamp.reversed"; rampName: string; property: string }
+  | { name: "map.zonePalette.changed"; paletteName: string }
+  | { name: "colorRange.rangeMode.changed"; mode: string; property: string }
+  | {
+      name: "colorRange.classes.changed";
+      classesCount: number;
+      property: string;
+    }
+  | { name: "colorRange.break.updated"; breakValue: number; property: string }
+  | { name: "colorRange.break.prepended"; property: string }
+  | { name: "colorRange.break.appended"; property: string }
+  | { name: "colorRange.break.deleted"; property: string }
+  | { name: "colorRange.intervalColor.changed"; property: string }
+  | {
+      name: "colorRange.breaks.regenerated";
+      property: string;
+      mode: "default" | "step" | "all";
+    }
+  | {
+      name: "colorRange.rangeError.seen";
+      property: string;
+      errorKey: string;
+      mode: string;
+      classesCount: number;
+    }
+  | {
+      name: "dataTables.sorted";
+      type: Asset["type"] | "customerPoint" | "zone";
+      property: string;
+      direction: "asc" | "desc";
+    }
+  | {
+      name: "dataTables.selectedInMap";
+      type: Asset["type"] | "customerPoint" | "zone";
+      source: "cell-context" | "gutter-context";
+      count: number;
+    };
 
 const debugPostHog = {
   capture: (...data: any[]) => {
@@ -2221,4 +2385,24 @@ export const useUserTracking = () => {
       setUserProperties,
     ],
   );
+};
+
+type ZoneVisibilityChanged = {
+  name: "map.zonesVisibility.changed";
+  visible: boolean;
+};
+
+type ZoneColorRuleChanged = {
+  name: "map.zonesColorRule.changed";
+  colorRule: string | null;
+};
+
+type ZoneDefaultColorChanged = {
+  name: "map.zonesDefaultColor.changed";
+  color: string;
+};
+
+type ZoneLabelRuleChanged = {
+  name: "map.zonesLabelRule.changed";
+  labelRule: string | null;
 };

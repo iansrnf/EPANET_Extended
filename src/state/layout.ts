@@ -105,6 +105,7 @@ export type AssetPanelSectionExpanded = {
   controls: boolean;
   demands: boolean;
   quality: boolean;
+  leakage: boolean;
   simulationResults: boolean;
   energy: boolean;
   energyResults: boolean;
@@ -119,6 +120,7 @@ export const assetPanelSectionsExpandedAtom =
     controls: true,
     demands: true,
     quality: true,
+    leakage: true,
     simulationResults: true,
     energy: false,
     energyResults: false,

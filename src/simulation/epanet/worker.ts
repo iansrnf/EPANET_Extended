@@ -3,6 +3,7 @@ import {
   type EngineProgressCallback,
   type EPSSimulationResult,
 } from "@epanet-js/simulation/engine";
+import type { SimulationInp } from "@epanet-js/simulation";
 import { OPFSStorage } from "src/infra/storage";
 import type { IKeyBufferStore } from "@epanet-js/simulation";
 import * as Comlink from "comlink";
@@ -24,7 +25,7 @@ export {
 } from "@epanet-js/simulation/engine";
 
 export const runSimulation = async (
-  inp: string,
+  inp: SimulationInp,
   appId: string,
   onProgress: EngineProgressCallback,
   flags: Record<string, boolean> = {},

@@ -126,6 +126,8 @@ const expectedUnits: Record<SupportedProperty, Unit> = {
   actualDemand: "l/s",
   head: "m",
   flow: "l/s",
+  leakage: "l/s",
+  leakArea: "mm^2/100m",
   velocity: "m/s",
   unitHeadloss: "m/km",
   diameter: "mm",

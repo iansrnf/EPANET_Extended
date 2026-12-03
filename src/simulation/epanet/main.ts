@@ -5,6 +5,7 @@ import { withDebugInstrumentation } from "src/infra/with-instrumentation";
 import { captureError, captureWarning } from "src/infra/error-tracking";
 import { enrichWorkerError } from "src/infra/worker";
 import type { IKeyBufferStore } from "src/infra/storage";
+import type { SimulationInp } from "@epanet-js/simulation";
 
 let cancelRequested = false;
 
@@ -14,7 +15,7 @@ export const cancelSimulation = () => {
 
 export const runSimulation = withDebugInstrumentation(
   async (
-    inp: string,
+    inp: SimulationInp,
     appId: string,
     onProgress?: ProgressCallback,
     flags: Record<string, boolean> = {},
@@ -32,7 +33,9 @@ export const runSimulation = withDebugInstrumentation(
     let result: EPSSimulationResult;
     try {
       result = await webWorker.runSimulation(
-        inp,
+        typeof inp === "string"
+          ? inp
+          : Comlink.transfer(inp, [inp.buffer as ArrayBuffer]),
         appId,
         proxiedCallback,
         flags,

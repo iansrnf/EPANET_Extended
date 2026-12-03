@@ -1,26 +1,26 @@
-import { useFeatureFlag } from "src/hooks/use-feature-flags";
-import type { ScriptingDocsVariant } from "src/lib/script-language";
+import { docsCandidates, type DocsCandidate } from "@epanet-js/scripting-docs";
+import { useEnabledFeatureFlags } from "src/hooks/use-feature-flags";
+import { llmsPathOf, scriptingApiPathOf } from "src/lib/scripting-docs-links";
+
+const CANDIDATE_FLAGS: Record<DocsCandidate, string> = {
+  topology: "FLAG_SCRIPTING_TOPOLOGY",
+};
 
 export type ScriptingDocsLinks = {
-  variant: ScriptingDocsVariant;
+  candidate: DocsCandidate | null;
   apiPath: string;
   llmsPath: string;
 };
 
-const LINKS: Record<ScriptingDocsVariant, ScriptingDocsLinks> = {
-  official: {
-    variant: "official",
-    apiPath: "/scripting-api",
-    llmsPath: "/llms.txt",
-  },
-  editsCandidate: {
-    variant: "editsCandidate",
-    apiPath: "/scripting-api-edits-candidate",
-    llmsPath: "/llms-edits-candidate.txt",
-  },
-};
-
 export const useScriptingDocs = (): ScriptingDocsLinks => {
-  const isScriptEditsOn = useFeatureFlag("FLAG_SCRIPT_EDITS");
-  return LINKS[isScriptEditsOn ? "editsCandidate" : "official"];
+  const enabledFlags = useEnabledFeatureFlags();
+  const candidate =
+    docsCandidates.find((candidate) =>
+      enabledFlags.includes(CANDIDATE_FLAGS[candidate]),
+    ) ?? null;
+  return {
+    candidate,
+    apiPath: scriptingApiPathOf(candidate),
+    llmsPath: llmsPathOf(candidate),
+  };
 };

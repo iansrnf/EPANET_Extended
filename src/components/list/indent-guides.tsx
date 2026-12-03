@@ -4,6 +4,9 @@ export type IndentGuide = "full" | "end";
 
 const CHEVRON_CENTER_REM = 0.875;
 
+export const rowIndent = (depth = 0, extra?: string) =>
+  `calc(var(--list-indent, 0px) + ${depth}rem${extra ? ` + ${extra}` : ""})`;
+
 export const rowGuides = (
   trailing: readonly boolean[],
   isLeaf: boolean,

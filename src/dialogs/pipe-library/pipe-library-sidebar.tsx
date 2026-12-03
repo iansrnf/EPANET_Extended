@@ -18,7 +18,11 @@ import type {
   NavItem,
   NavigableListHandle,
 } from "src/components/list";
-import type { PipeMaterial } from "@epanet-js/hydraulic-model";
+import {
+  findPipeMaterial,
+  isValidPipeMaterialName,
+  type PipeMaterial,
+} from "@epanet-js/hydraulic-model";
 
 type ActionState =
   | { action: "creating" }
@@ -95,17 +99,18 @@ export const PipeLibrarySidebar = ({
   );
 
   const isLabelAvailable = (label: string, excludeLabel?: string): boolean => {
-    const lower = label.toLowerCase();
-    return !materials.some(
-      (m) => m.label !== excludeLabel && m.label.toLowerCase() === lower,
+    const holder = findPipeMaterial(
+      materials.filter((m) => m.label !== excludeLabel),
+      label,
     );
+    return holder === undefined;
   };
 
   const handleLabelChange = (name: string): boolean => {
     if (!actionState) return true;
 
     const trimmedName = name.trim();
-    if (!trimmedName) return true;
+    if (!isValidPipeMaterialName(trimmedName)) return true;
 
     if (actionState.action === "renaming") {
       if (!isLabelAvailable(trimmedName, actionState.materialLabel))

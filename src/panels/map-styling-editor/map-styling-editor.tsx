@@ -8,10 +8,13 @@ import { projectSettingsAtom } from "src/state/project-settings";
 import { showGridAtom } from "src/state/map-projection";
 import { Selector, SelectorLikeButton } from "@epanet-js/ui-kit";
 import { useUserTracking } from "src/infra/user-tracking";
+import { useFeatureFlag } from "src/hooks/use-feature-flags";
 import {
   SupportedProperty,
+  leakageProperties,
   supportedLinkProperties,
   supportedNodeProperties,
+  untranslatedPropertyLabels,
   type ZoneLabelRule,
   type ZoneColorRule,
 } from "src/map/symbology/symbology-types";
@@ -55,13 +58,13 @@ import {
 } from "src/map/symbology/pressure-properties";
 
 const colorPropertyLabelFor = (
-  property: string,
+  property: SupportedProperty,
   translate: (key: string) => string,
 ) => {
   if (property === "flow") {
     return translate("flowAbs");
   } else {
-    return translate(property);
+    return untranslatedPropertyLabels[property] ?? translate(property);
   }
 };
 
@@ -93,6 +96,16 @@ const MapStylingSectionWrapper = ({
 export const MapStylingEditor = () => {
   const translate = useTranslate();
   const isGridOn = useAtomValue(showGridAtom);
+  const isLeakageOn = useFeatureFlag("FLAG_LEAKAGE");
+  const linkProperties = useMemo(
+    () =>
+      isLeakageOn
+        ? supportedLinkProperties
+        : supportedLinkProperties.filter(
+            (property) => !leakageProperties.includes(property),
+          ),
+    [isLeakageOn],
+  );
   const isPlaying = useAtomValue(isPlayingAtom);
   const zoneFeatures = useAtomValue(zoneFeaturesAtom);
   const showZoneSymbology = zoneFeatures.length > 0;
@@ -104,10 +117,7 @@ export const MapStylingEditor = () => {
           geometryType="node"
           properties={supportedNodeProperties}
         />
-        <SymbologyEditor
-          geometryType="link"
-          properties={supportedLinkProperties}
-        />
+        <SymbologyEditor geometryType="link" properties={linkProperties} />
         {showZoneSymbology && <ZoneSymbologySection />}
         <CustomerPointsSection readonly={isPlaying} />
         {!isGridOn && <ElevationsEditor />}

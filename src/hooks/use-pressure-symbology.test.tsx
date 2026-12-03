@@ -2,6 +2,8 @@ import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import { Provider } from "jotai";
 import type { ReactNode } from "react";
 import { HydraulicModelBuilder } from "@epanet-js/hydraulic-model-testing";
+import { defaultProjectSettings } from "@epanet-js/project-settings";
+import { symbologyUnitFor } from "src/map/symbology/pressure-properties";
 import {
   createMockResultsReader,
   setInitialState,
@@ -23,6 +25,29 @@ import {
 } from "./use-regenerate-breaks";
 
 afterEach(cleanup);
+
+it("resolves leakage display units while retaining native and PSI pressure aliases", () => {
+  const metricUnits = {
+    ...defaultProjectSettings.units,
+    length: "m" as const,
+    flow: "l/s" as const,
+    pressure: "bar" as const,
+  };
+  const usUnits = {
+    ...metricUnits,
+    length: "ft" as const,
+    flow: "gal/min" as const,
+  };
+
+  expect(symbologyUnitFor("leakage", metricUnits)).toBe("l/s");
+  expect(symbologyUnitFor("leakArea", metricUnits)).toBe("mm^2/100m");
+  expect(symbologyUnitFor("leakage", usUnits)).toBe("gal/min");
+  expect(symbologyUnitFor("leakArea", usUnits)).toBe("mm^2/100ft");
+  expect(symbologyUnitFor("minPressure", metricUnits)).toBe("bar");
+  expect(symbologyUnitFor("maxPressure", usUnits)).toBe("bar");
+  expect(symbologyUnitFor("pressurePsi", metricUnits)).toBe("psi");
+  expect(symbologyUnitFor("minPressurePsi", usUnits)).toBe("psi");
+});
 
 it("keeps PSI ranges, cached styles and feature labels consistent across timesteps", async () => {
   const IDS = { J1: 1, J2: 2 } as const;

@@ -4,11 +4,14 @@ import clsx from "clsx";
 import { useCallback, useMemo, useRef, useState } from "react";
 import { Button, DDContent, StyledItem } from "src/components/elements";
 import { EditableTextField } from "src/components/form/editable-text-field";
+import { CollapsibleSection } from "src/components/form/fields";
+import { HeightResizer } from "src/components/resizer";
 import {
   CollapsibleListSection,
   ItemInput,
   ListItem,
   NavigableList,
+  rowIndent,
 } from "src/components/list";
 import type {
   ItemAction,
@@ -18,10 +21,12 @@ import type {
 import { useRunScript } from "src/commands/run-script";
 import { useFeatureLock } from "src/components/form/paywall";
 import { useTranslate } from "src/hooks/use-translate";
+import { useLocale } from "src/hooks/use-locale";
 import { useScriptingDocs } from "src/hooks/use-scripting-docs";
-import { useFeatureFlag } from "src/hooks/use-feature-flags";
 import {
   getScriptAssistant,
+  type ScriptAssistantFailure,
+  type ScriptSyntaxError,
   type ScriptAssistantScope,
 } from "src/lib/script-assistant";
 import { usePermissions } from "src/hooks/use-permissions";
@@ -43,6 +48,7 @@ import { getScripting } from "src/lib/scripting";
 import { dialogAtom } from "src/state/dialog";
 import {
   hasUnsavedChanges,
+  isScriptAssistantOpenAtom,
   scriptDraftAtom,
   scriptRunAtom,
   userScriptsAtom,
@@ -53,12 +59,14 @@ import { exampleNameKey } from "./example-names";
 import {
   AssistantComposer,
   AssistantFooter,
+  AssistantUpgrade,
   ScriptAssistant,
 } from "./script-assistant";
 import {
   useScriptGeneration,
   type ScriptGeneration,
 } from "./use-script-generation";
+import { useGenerationStatus } from "./use-generation-status";
 
 const newScriptSource = (
   llmsPath: string,
@@ -73,30 +81,48 @@ console.log("Junctions:", network.stats.junctions, "· Pipes:", network.stats.pi
 export const ScriptsPanel = () => {
   const [draft, setDraft] = useAtom(scriptDraftAtom);
   const [isComposing, setIsComposing] = useState(false);
-  const isScriptingAssistantOn = useFeatureFlag("FLAG_SCRIPTING_ASSISTANT");
-  const isAssistantOn = isScriptingAssistantOn && getScriptAssistant() !== null;
-  const { llmsPath, variant: docsVariant } = useScriptingDocs();
+  const isAssistantOn = getScriptAssistant() !== null;
+  const { canUseScriptAssistant } = usePermissions();
+  const { llmsPath, candidate: docsCandidate } = useScriptingDocs();
   const translate = useTranslate();
+  const { locale } = useLocale();
 
-  const { generation, generate, stop } = useScriptGeneration();
+  const userTracking = useUserTracking();
+  const { generation, failure, generate, stop } = useScriptGeneration();
   const [sourceVersion, setSourceVersion] = useState(0);
+  const composerAttemptsRef = useRef(0);
   const [isWrittenByAssistant, setIsWrittenByAssistant] = useState(false);
+  const [syntaxError, setSyntaxError] = useState<ScriptSyntaxError | null>(
+    null,
+  );
 
   const openDraft = (next: ScriptDraft) => {
+    stop();
     setIsComposing(false);
     setIsWrittenByAssistant(false);
+    setSyntaxError(null);
     setDraft(next);
   };
 
   const handleWrite = async (prompt: string, scope: ScriptAssistantScope) => {
-    const written = await generate({ prompt, source: "", scope, docsVariant });
-    if (!written) return;
+    composerAttemptsRef.current += 1;
+    const generated = await generate({
+      prompt,
+      source: "",
+      scope,
+      docsCandidate,
+      locale,
+    });
+    if (!generated) return;
+    const { script } = generated;
     setIsComposing(false);
     setIsWrittenByAssistant(true);
+    setSyntaxError(generated.syntaxError);
+    const blank = newScriptDraft(translate, llmsPath);
     setDraft({
-      ...newScriptDraft(translate, llmsPath),
-      source: written.source,
-      name: written.name,
+      ...blank,
+      source: script.source,
+      name: script.name ?? blank.name,
     });
   };
 
@@ -105,9 +131,19 @@ export const ScriptsPanel = () => {
     scope: ScriptAssistantScope,
     source: string,
   ): Promise<boolean> => {
-    const written = await generate({ prompt, source, scope, docsVariant });
-    if (!written) return false;
-    setDraft((current) => current && { ...current, source: written.source });
+    setSyntaxError(null);
+    const generated = await generate({
+      prompt,
+      source,
+      scope,
+      docsCandidate,
+      locale,
+    });
+    if (!generated) return false;
+    const { script } = generated;
+    setDraft((current) => current && { ...current, source: script.source });
+    setIsWrittenByAssistant(true);
+    setSyntaxError(generated.syntaxError);
     setSourceVersion((version) => version + 1);
     return true;
   };
@@ -116,17 +152,24 @@ export const ScriptsPanel = () => {
     return (
       <ScriptEditor
         draft={draft}
-        onChange={setDraft}
+        onChange={(next) => {
+          if (next.source !== draft.source) setSyntaxError(null);
+          setDraft(next);
+        }}
         onClose={() => {
           stop();
+          setSyntaxError(null);
           setDraft(null);
         }}
         assistant={
           isAssistantOn
             ? {
                 generation,
+                failure,
+                syntaxError,
                 sourceVersion,
                 isWrittenByAssistant,
+                isLocked: !canUseScriptAssistant,
                 onGenerate: handleUpdate,
                 onStop: stop,
               }
@@ -138,21 +181,43 @@ export const ScriptsPanel = () => {
   if (isComposing) {
     return (
       <ScriptAssistant
+        isLocked={!canUseScriptAssistant}
         onBack={() => {
+          userTracking.capture({
+            name: "script.composerLeft",
+            action: "back",
+            attemptsCount: composerAttemptsRef.current,
+          });
           stop();
           setIsComposing(false);
         }}
         onSend={(prompt, scope) => void handleWrite(prompt, scope)}
         generation={generation}
+        failure={failure}
         onStop={stop}
-        onWriteMyself={() => openDraft(newScriptDraft(translate, llmsPath))}
+        onWriteMyself={() => {
+          userTracking.capture({
+            name: "script.composerLeft",
+            action: "writeMyself",
+            attemptsCount: composerAttemptsRef.current,
+          });
+          openDraft(newScriptDraft(translate, llmsPath));
+        }}
       />
     );
   }
   return (
     <ScriptList
       onOpen={openDraft}
-      onCreate={isAssistantOn ? () => setIsComposing(true) : null}
+      onCreate={
+        isAssistantOn
+          ? () => {
+              userTracking.capture({ name: "script.composerOpened" });
+              composerAttemptsRef.current = 0;
+              setIsComposing(true);
+            }
+          : null
+      }
     />
   );
 };
@@ -228,7 +293,8 @@ const ScriptList = ({
       },
     }));
     const newRowNavId = scripts.length + 1;
-    const exampleRows: Row[] = (getScripting()?.exampleScripts ?? [])
+    const examples = getScripting()?.exampleScripts ?? [];
+    const exampleRows: Row[] = examples
       .filter((example) => !example.paid || canRunScripts)
       .map((example, index) => {
         const name = translate(exampleNameKey(example.id));
@@ -370,7 +436,11 @@ const ScriptList = ({
         secondaryAction={{
           label: translate("scripting.runScript", row.name),
           icon: <PlayIcon size="md" />,
-          onClick: () => runScript({ ...row.run, draft: row.draft }, "list"),
+          onClick: () =>
+            runScript(
+              { ...row.run, draft: row.draft, writtenByAssistant: false },
+              "list",
+            ),
         }}
         showFullLabelOnHover
         actions={row.scriptId ? itemActions : [editAction]}
@@ -408,8 +478,9 @@ const ScriptList = ({
           {myRows.map(renderRow)}
           <li
             data-item-id={newRowNavId}
+            style={{ paddingLeft: rowIndent() }}
             className={clsx(
-              "flex items-center text-sm h-8 min-w-0 rounded-sm",
+              "flex items-center text-sm h-8 min-w-0 rounded-base",
               focusedItem?.id === newRowNavId
                 ? "bg-base-hover"
                 : "hover:bg-base-hover",
@@ -452,8 +523,11 @@ const ScriptList = ({
 
 type EditorAssistant = {
   generation: ScriptGeneration | null;
+  failure: ScriptAssistantFailure | null;
+  syntaxError: ScriptSyntaxError | null;
   sourceVersion: number;
   isWrittenByAssistant: boolean;
+  isLocked: boolean;
   onGenerate: (
     prompt: string,
     scope: ScriptAssistantScope,
@@ -486,9 +560,22 @@ const ScriptEditor = ({
   const [confirmingDiscard, setConfirmingDiscard] = useState(false);
   const [isRenaming, setIsRenaming] = useState(false);
   const isGenerating = assistant?.generation != null;
-  const [isComposerOpen, setIsComposerOpen] = useState(
-    assistant?.isWrittenByAssistant ?? false,
+  const generationStatus = useGenerationStatus(assistant?.generation ?? null);
+  const [wasAssistantOpen, rememberAssistantOpen] = useAtom(
+    isScriptAssistantOpenAtom,
   );
+  const [isAssistantOpen, setIsAssistantOpen] = useState(() =>
+    isNewDraft(draft)
+      ? (assistant?.isWrittenByAssistant ?? false)
+      : wasAssistantOpen,
+  );
+  const toggleAssistant = (open: boolean) => {
+    setIsAssistantOpen(open);
+    rememberAssistantOpen(open);
+  };
+  const [composerHeight, setComposerHeight] = useState<number | null>(null);
+  const codeAreaRef = useRef<HTMLDivElement>(null);
+  const composerBoxRef = useRef<HTMLDivElement>(null);
   const [composerText, setComposerText] = useState("");
   const draftRef = useRef(draft);
   draftRef.current = draft;
@@ -508,10 +595,11 @@ const ScriptEditor = ({
           paywalled: !isExample(draftRef.current),
           exampleId: draftRef.current.exampleId,
           draft: draftRef.current,
+          writtenByAssistant: assistant?.isWrittenByAssistant ?? false,
         },
         trigger,
       ),
-    [runScript, nameOf],
+    [runScript, nameOf, assistant?.isWrittenByAssistant],
   );
 
   const handleSave = useCallback((): boolean => {
@@ -570,13 +658,14 @@ const ScriptEditor = ({
   };
 
   const isExampleCopy = isExample(draft);
-  const isNewScript = draft.scriptId === null && draft.savedAs === null;
+  const isNewScript = isNewDraft(draft);
 
   return (
     <div className="h-full min-h-0 flex flex-col">
       <div className="flex items-center gap-1 px-2 py-2 border-b">
         <Button
           variant="quiet"
+          className="h-8 w-8 justify-center"
           aria-label={translate("back")}
           onClick={handleBack}
           disabled={confirmingDiscard}
@@ -588,7 +677,7 @@ const ScriptEditor = ({
             type="button"
             title={draft.name}
             onClick={openEditPaywall}
-            className="min-w-0 truncate px-1 text-sm font-semibold text-left"
+            className="min-w-0 -ml-1 truncate px-1 text-sm font-semibold text-left"
           >
             {draft.name}
           </button>
@@ -605,7 +694,7 @@ const ScriptEditor = ({
             onDirty={() => setIsRenaming(true)}
             onReset={() => setIsRenaming(false)}
             autoFocus={isNewScript && !assistant?.isWrittenByAssistant}
-            className="min-w-0"
+            className="min-w-0 -ml-1"
             styleOptions={{
               padding: "sm",
               ghostBorder: true,
@@ -700,6 +789,9 @@ const ScriptEditor = ({
         <div className="flex flex-col gap-2 px-3 py-2 border-b text-size-small">
           <span>{translate("scripting.unsavedChanges")}</span>
           <div className="flex items-center justify-end gap-2">
+            <Button size="xs" variant="danger" onClick={onClose}>
+              {translate("dialog.discardChanges")}
+            </Button>
             <Button
               size="xs"
               onClick={() => {
@@ -707,9 +799,6 @@ const ScriptEditor = ({
               }}
             >
               {translate("dialog.saveChanges")}
-            </Button>
-            <Button size="xs" variant="danger" onClick={onClose}>
-              {translate("dialog.discardChanges")}
             </Button>
           </div>
         </div>
@@ -719,12 +808,12 @@ const ScriptEditor = ({
           {translate("scripting.exampleCopyHint")}
         </div>
       )}
-      <div className="flex-auto min-h-0">
+      <div ref={codeAreaRef} className="flex-auto min-h-0">
         <CodeEditor
           key={assistant?.sourceVersion ?? 0}
           initialSource={draft.source}
           locked={isEditLocked || isGenerating}
-          docsVariant={scriptingDocs.variant}
+          docsCandidate={scriptingDocs.candidate}
           autoFocus={!isNewScript}
           onChange={(source) => onChange({ ...draftRef.current, source })}
           onRun={() => {
@@ -734,41 +823,85 @@ const ScriptEditor = ({
           onLockedEdit={isGenerating ? () => {} : openEditPaywall}
         />
       </div>
-      {assistant && (isComposerOpen || isGenerating) && (
-        <section aria-label="Ask AI" className="p-2 border-t bg-panel">
-          <AssistantComposer
-            label="Describe a change"
-            placeholder="Describe a change…"
-            rows={2}
-            value={composerText}
-            onChange={setComposerText}
-            onSend={(prompt, scope) => {
-              void assistant
-                .onGenerate(prompt, scope, draftRef.current.source)
-                .then((applied) => {
-                  if (applied) setComposerText("");
-                });
-            }}
-            busy={
-              assistant.generation && {
-                prompt: assistant.generation.prompt,
-                status:
-                  assistant.generation.kind === "write"
-                    ? "Writing script…"
-                    : "Updating script…",
-              }
+      {assistant && (
+        <section className="relative px-3 py-1 border-t bg-panel">
+          {isAssistantOpen && !assistant.isLocked && (
+            <HeightResizer
+              getBounds={() => {
+                const height = composerBoxRef.current?.offsetHeight ?? 0;
+                const codeHeight = codeAreaRef.current?.offsetHeight ?? 0;
+                return {
+                  height,
+                  min: MIN_COMPOSER_HEIGHT,
+                  max: height + codeHeight - MIN_CODE_HEIGHT,
+                };
+              }}
+              onResize={setComposerHeight}
+            />
+          )}
+          <CollapsibleSection
+            title={
+              assistant.isLocked ? (
+                <>
+                  <span className="sr-only">{`${translate("paywall.tooltip")}: `}</span>
+                  {translate("scripting.assistant.title")}
+                </>
+              ) : (
+                translate("scripting.assistant.title")
+              )
             }
-            onStop={assistant.onStop}
-          />
+            trailing={
+              assistant.isLocked ? (
+                <PaywallLockIcon size="sm" className="text-subtle" />
+              ) : null
+            }
+            open={isAssistantOpen}
+            onOpenChange={toggleAssistant}
+            autoIndent={false}
+          >
+            <div className="pb-2">
+              {assistant.isLocked ? (
+                <AssistantUpgrade source="editor" />
+              ) : (
+                <AssistantComposer
+                  label={translate("scripting.assistant.describeChange")}
+                  placeholder={translate(
+                    "scripting.assistant.describeChangePlaceholder",
+                  )}
+                  submitLabel={translate("scripting.assistant.update")}
+                  submitVariant="default"
+                  rows={2}
+                  value={composerText}
+                  onChange={setComposerText}
+                  onSend={(prompt, scope) => {
+                    if (isEditLocked) return openEditPaywall();
+                    void assistant
+                      .onGenerate(prompt, scope, draftRef.current.source)
+                      .then((applied) => {
+                        if (applied) setComposerText("");
+                      });
+                  }}
+                  busy={
+                    assistant.generation && generationStatus !== null
+                      ? {
+                          prompt: assistant.generation.prompt,
+                          status: generationStatus,
+                        }
+                      : null
+                  }
+                  onStop={assistant.onStop}
+                  failure={assistant.failure}
+                  syntaxError={assistant.syntaxError}
+                  height={composerHeight}
+                  boxRef={composerBoxRef}
+                />
+              )}
+            </div>
+          </CollapsibleSection>
         </section>
       )}
       {assistant && (
         <AssistantFooter
-          isComposerOpen={isComposerOpen || isGenerating}
-          onToggleComposer={() => {
-            if (isEditLocked) return openEditPaywall();
-            setIsComposerOpen((open) => !open);
-          }}
           onRun={() => handleRun("editor")}
           isRunDisabled={isRunning || isGenerating}
         />
@@ -776,6 +909,12 @@ const ScriptEditor = ({
     </div>
   );
 };
+
+const MIN_COMPOSER_HEIGHT = 58;
+const MIN_CODE_HEIGHT = 120;
+
+const isNewDraft = (draft: ScriptDraft) =>
+  draft.scriptId === null && draft.savedAs === null;
 
 const isExample = (draft: ScriptDraft) =>
   draft.scriptId === null && draft.savedAs !== null;

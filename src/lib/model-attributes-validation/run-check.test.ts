@@ -916,6 +916,386 @@ describe("validateModelAttributes", () => {
     });
   });
 
+  describe("level-opening control", () => {
+    const IDS = { J1: 1, T1: 2, V1: 3 } as const;
+
+    const aLevelControlledValve = ({
+      openLevel = 2,
+      closeLevel = 8,
+      kind = "pcv",
+      tankIsActive = true,
+    }: {
+      openLevel?: number;
+      closeLevel?: number;
+      kind?: "pcv" | "tcv";
+      tankIsActive?: boolean;
+    } = {}) =>
+      HydraulicModelBuilder.with()
+        .aJunction(IDS.J1, { elevation: 50 })
+        .aTank(IDS.T1, {
+          elevation: 50,
+          initialLevel: 5,
+          diameter: 100,
+          minLevel: 1,
+          maxLevel: 10,
+          isActive: tankIsActive,
+        })
+        .aValve(IDS.V1, {
+          kind,
+          startNodeId: IDS.J1,
+          endNodeId: IDS.T1,
+          diameter: 100,
+          setting: 50,
+        })
+        .aLevelOpeningControl({
+          linkId: IDS.V1,
+          tankId: IDS.T1,
+          level: { open: openLevel, close: closeLevel },
+          continuous: true,
+        })
+        .build();
+
+    const levelIssues = async (
+      model: ReturnType<typeof aLevelControlledValve>,
+    ) =>
+      (await validateModelAttributes(model)).filter(([id]) =>
+        id.startsWith("valve.levelOpening"),
+      );
+
+    it("passes an open level below the close level, both within the tank's range", async () => {
+      expect(await levelIssues(aLevelControlledValve())).toEqual([]);
+    });
+
+    it("flags an open level that is not below the close level as an error", async () => {
+      const model = aLevelControlledValve({ openLevel: 8, closeLevel: 8 });
+
+      expect(await levelIssues(model)).toEqual([
+        ["valve.levelOpeningControl.openBelowClose", [IDS.V1]],
+      ]);
+      expect(severityOf("valve.levelOpeningControl.openBelowClose")).toBe(
+        "error",
+      );
+    });
+
+    it("flags a level outside the tank's range as a warning", async () => {
+      const model = aLevelControlledValve({ openLevel: 0.5 });
+
+      expect(await levelIssues(model)).toEqual([
+        ["valve.levelOpeningControl.withinTankLevels", [IDS.V1]],
+      ]);
+      expect(severityOf("valve.levelOpeningControl.withinTankLevels")).toBe(
+        "warning",
+      );
+    });
+
+    it("flags an inactive tank as an error", async () => {
+      const model = aLevelControlledValve({ tankIsActive: false });
+
+      expect(await levelIssues(model)).toEqual([
+        ["valve.levelOpeningTank.active", [IDS.V1]],
+      ]);
+      expect(severityOf("valve.levelOpeningTank.active")).toBe("error");
+    });
+  });
+
+  describe("level-setting control", () => {
+    const IDS = { J1: 1, J2: 2, PU1: 3, T1: 4 } as const;
+
+    const aLevelControlledPump = ({
+      on = { level: 2, setting: 1 },
+      off = { level: 8 },
+      tankLevels = { minLevel: 1, maxLevel: 10 },
+    }: {
+      on?: { level: number; setting: number };
+      off?: { level: number };
+      tankLevels?: { minLevel: number | null; maxLevel: number | null };
+    } = {}) =>
+      HydraulicModelBuilder.with()
+        .aJunction(IDS.J1, { elevation: 50 })
+        .aJunction(IDS.J2, { elevation: 50 })
+        .aPump(IDS.PU1, {
+          startNodeId: IDS.J1,
+          endNodeId: IDS.J2,
+          definitionType: "power",
+          power: 10,
+        })
+        .aTank(IDS.T1, {
+          elevation: 50,
+          initialLevel: 5,
+          diameter: 100,
+          ...tankLevels,
+        })
+        .aLevelSettingControl({ linkId: IDS.PU1, tankId: IDS.T1, on, off })
+        .build();
+
+    const levelIssues = async (
+      model: ReturnType<typeof aLevelControlledPump>,
+    ) =>
+      (await validateModelAttributes(model)).filter(([id]) =>
+        id.startsWith("pump.levelSettingControl"),
+      );
+
+    it("passes levels within the tank's range, on below off, and a speed of zero", async () => {
+      const model = aLevelControlledPump({ on: { level: 2, setting: 0 } });
+
+      expect(await levelIssues(model)).toEqual([]);
+    });
+
+    it("warns when a level is outside the tank's range", async () => {
+      const model = aLevelControlledPump({ off: { level: 12 } });
+
+      expect(await levelIssues(model)).toEqual([
+        ["pump.levelSettingControl.withinTankLevels", [IDS.PU1]],
+      ]);
+      expect(severityOf("pump.levelSettingControl.withinTankLevels")).toBe(
+        "warning",
+      );
+    });
+
+    it("treats a missing tank bound as no limit", async () => {
+      const model = aLevelControlledPump({
+        on: { level: -5, setting: 1 },
+        off: { level: 50 },
+        tankLevels: { minLevel: null, maxLevel: null },
+      });
+
+      expect(await levelIssues(model)).toEqual([]);
+    });
+
+    it("flags an on level that is not below the off level", async () => {
+      const model = aLevelControlledPump({
+        on: { level: 5, setting: 1 },
+        off: { level: 5 },
+      });
+
+      expect(await levelIssues(model)).toEqual([
+        ["pump.levelSettingControl.onBelowOff", [IDS.PU1]],
+      ]);
+      expect(severityOf("pump.levelSettingControl.onBelowOff")).toBe("error");
+    });
+
+    it("flags a negative on speed", async () => {
+      const model = aLevelControlledPump({ on: { level: 2, setting: -1 } });
+
+      expect(await levelIssues(model)).toEqual([
+        ["pump.levelSettingControl.onSpeedNonNegative", [IDS.PU1]],
+      ]);
+      expect(severityOf("pump.levelSettingControl.onSpeedNonNegative")).toBe(
+        "error",
+      );
+    });
+
+    it("reports an error before a warning on the same control", async () => {
+      const model = aLevelControlledPump({
+        on: { level: 12, setting: 1 },
+        off: { level: 11 },
+      });
+
+      expect(await levelIssues(model)).toEqual([
+        ["pump.levelSettingControl.onBelowOff", [IDS.PU1]],
+      ]);
+    });
+  });
+
+  describe("curve points", () => {
+    const IDS = { J1: 1, J2: 2, LINK: 3, CURVE: 9 } as const;
+
+    const curveIssues = async (model: ReturnType<typeof aTankModel>) =>
+      ruleIdsOf(await validateModelAttributes(model)).filter((id) =>
+        /[cC]urveId\.valid$/.test(id),
+      );
+
+    const aTankModel = (points: { x: number; y: number }[]) =>
+      HydraulicModelBuilder.with()
+        .aCurve({ id: IDS.CURVE, type: "volume", points })
+        .aTank(IDS.J1, { volumeCurveId: IDS.CURVE })
+        .build();
+
+    it("passes a volume curve with both axes rising", async () => {
+      const model = aTankModel([
+        { x: 0, y: 0 },
+        { x: 5, y: 20 },
+      ]);
+
+      expect(await curveIssues(model)).toEqual([]);
+    });
+
+    it("flags the tank whose volume curve breaks its rule", async () => {
+      const model = aTankModel([
+        { x: 0, y: 20 },
+        { x: 5, y: 10 },
+      ]);
+      const issues = await validateModelAttributes(model);
+
+      expect(entityIdsOf(issues, "tank.volumeCurveId.valid")).toEqual([IDS.J1]);
+      expect(severityOf("tank.volumeCurveId.valid")).toBe("error");
+    });
+
+    it("flags the pump whose efficiency curve breaks its rule", async () => {
+      const model = HydraulicModelBuilder.with()
+        .aCurve({
+          id: IDS.CURVE,
+          type: "efficiency",
+          points: [
+            { x: 5, y: 60 },
+            { x: 0, y: 80 },
+          ],
+        })
+        .aJunction(IDS.J1, { elevation: 50 })
+        .aJunction(IDS.J2, { elevation: 50 })
+        .aPump(IDS.LINK, {
+          startNodeId: IDS.J1,
+          endNodeId: IDS.J2,
+          definitionType: "power",
+          power: 10,
+          efficiencyCurveId: IDS.CURVE,
+        })
+        .build();
+      const issues = await validateModelAttributes(model);
+
+      expect(entityIdsOf(issues, "pump.efficiencyCurveId.valid")).toEqual([
+        IDS.LINK,
+      ]);
+    });
+
+    it.each([
+      ["pcv", "valve"],
+      ["gpv", "headloss"],
+    ] as const)(
+      "flags a %s whose %s curve breaks its rule",
+      async (kind, type) => {
+        const model = HydraulicModelBuilder.with()
+          .aCurve({
+            id: IDS.CURVE,
+            type,
+            points: [
+              { x: 50, y: 50 },
+              { x: 0, y: 0 },
+            ],
+          })
+          .aJunction(IDS.J1, { elevation: 50 })
+          .aJunction(IDS.J2, { elevation: 50 })
+          .aValve(IDS.LINK, {
+            startNodeId: IDS.J1,
+            endNodeId: IDS.J2,
+            kind,
+            curveId: IDS.CURVE,
+          })
+          .build();
+        const issues = await validateModelAttributes(model);
+
+        expect(entityIdsOf(issues, "valve.curveId.valid")).toEqual([IDS.LINK]);
+      },
+    );
+
+    it("ignores the curve a valve keeps from a kind that takes none", async () => {
+      const model = HydraulicModelBuilder.with()
+        .aCurve({
+          id: IDS.CURVE,
+          type: "valve",
+          points: [
+            { x: 50, y: 50 },
+            { x: 0, y: 0 },
+          ],
+        })
+        .aJunction(IDS.J1, { elevation: 50 })
+        .aJunction(IDS.J2, { elevation: 50 })
+        .aValve(IDS.LINK, {
+          startNodeId: IDS.J1,
+          endNodeId: IDS.J2,
+          kind: "prv",
+          curveId: IDS.CURVE,
+        })
+        .build();
+
+      expect(await curveIssues(model)).toEqual([]);
+    });
+  });
+
+  describe("time-based control", () => {
+    const IDS = { J1: 1, J2: 2, PU1: 3 } as const;
+
+    const aTimedPump = (
+      steps: { time: number; status: "on" | "off"; setting: number }[],
+    ) =>
+      HydraulicModelBuilder.with()
+        .aJunction(IDS.J1, { elevation: 50 })
+        .aJunction(IDS.J2, { elevation: 50 })
+        .aPump(IDS.PU1, {
+          startNodeId: IDS.J1,
+          endNodeId: IDS.J2,
+          definitionType: "power",
+          power: 10,
+        })
+        .aTimedSettingControl({ linkId: IDS.PU1, steps })
+        .build();
+
+    const timedIssues = async (model: ReturnType<typeof aTimedPump>) =>
+      ruleIdsOf(await validateModelAttributes(model)).filter((id) =>
+        id.startsWith("pump.timedSettingSteps"),
+      );
+
+    it("passes increasing times and a speed of zero on an on step", async () => {
+      const model = aTimedPump([
+        { time: 0, status: "on", setting: 0 },
+        { time: 3600, status: "off", setting: 0 },
+      ]);
+
+      expect(await timedIssues(model)).toEqual([]);
+    });
+
+    it("flags times out of order", async () => {
+      const model = aTimedPump([
+        { time: 7200, status: "on", setting: 1 },
+        { time: 3600, status: "off", setting: 0 },
+      ]);
+
+      expect(await timedIssues(model)).toEqual([
+        "pump.timedSettingSteps.timesInSequence",
+      ]);
+      expect(severityOf("pump.timedSettingSteps.timesInSequence")).toBe(
+        "error",
+      );
+    });
+
+    it("flags a negative speed", async () => {
+      const model = aTimedPump([{ time: 3600, status: "on", setting: -1 }]);
+
+      expect(await timedIssues(model)).toEqual([
+        "pump.timedSettingSteps.speedsNonNegative",
+      ]);
+      expect(severityOf("pump.timedSettingSteps.speedsNonNegative")).toBe(
+        "error",
+      );
+    });
+
+    it("warns about repeated times", async () => {
+      const model = aTimedPump([
+        { time: 3600, status: "on", setting: 1 },
+        { time: 3600, status: "off", setting: 0 },
+      ]);
+
+      expect(await timedIssues(model)).toEqual([
+        "pump.timedSettingSteps.timesDistinct",
+      ]);
+      expect(severityOf("pump.timedSettingSteps.timesDistinct")).toBe(
+        "warning",
+      );
+    });
+
+    it("reports times out of order ahead of repeated times", async () => {
+      const model = aTimedPump([
+        { time: 7200, status: "on", setting: 1 },
+        { time: 3600, status: "off", setting: 0 },
+        { time: 3600, status: "on", setting: 1 },
+      ]);
+
+      expect(await timedIssues(model)).toEqual([
+        "pump.timedSettingSteps.timesInSequence",
+      ]);
+    });
+  });
+
   describe("variable speed pump control", () => {
     const IDS = { J1: 1, J2: 2, J3: 3, PU1: 4, PU2: 5, P1: 6, T1: 7 } as const;
 
@@ -926,12 +1306,20 @@ describe("validateModelAttributes", () => {
       laggedPumpIds = [],
       tankLevels,
       inactive = [],
+      minSpeed = 0.3,
+      maxSpeed = 1,
+      target = 30,
+      schedule = [],
     }: {
       quantity?: "pressure" | "flow" | "level";
       targetId?: number;
       laggedPumpIds?: number[];
       tankLevels?: { tankId: number; offLevel: number; onLevel: number };
       inactive?: number[];
+      minSpeed?: number;
+      maxSpeed?: number;
+      target?: number;
+      schedule?: { time: number; target: number }[];
     } = {}) => {
       const active = (id: number) => ({ isActive: !inactive.includes(id) });
       return HydraulicModelBuilder.with()
@@ -971,11 +1359,11 @@ describe("validateModelAttributes", () => {
           linkId: IDS.PU1,
           quantity,
           targetId,
-          target: 30,
-          minSpeed: 0.3,
-          maxSpeed: 1,
+          target,
+          minSpeed,
+          maxSpeed,
           laggedPumpIds,
-          schedule: [],
+          schedule,
           tankLevels,
         })
         .build();
@@ -1044,68 +1432,139 @@ describe("validateModelAttributes", () => {
         "pump.variableSpeedTankLevels.active",
       ]);
     });
-  });
 
-  describe("variable speed pump backfeed", () => {
-    const IDS = {
-      J1: 1,
-      J2: 2,
-      J3: 3,
-      PU1: 4,
-      PU2: 5,
-      P1: 6,
-      P2: 7,
-      V1: 8,
-      T1: 9,
-      R1: 10,
-    } as const;
-    const RULE_ID = "pump.variableSpeedDischarge.notBackfeeding";
-
-    const aPumpFrom = (suctionId: number) =>
-      HydraulicModelBuilder.with()
-        .aJunction(IDS.J1, { elevation: 10 })
-        .aJunction(IDS.J2, { elevation: 10 })
-        .aJunction(IDS.J3, { elevation: 10 })
-        .aPump(IDS.PU1, { startNodeId: suctionId, endNodeId: IDS.J2 })
-        .aPipe(IDS.P1, { startNodeId: IDS.J2, endNodeId: IDS.J3 });
-
-    const withVsp = (builder: HydraulicModelBuilder) =>
-      builder.aVariableSpeedPumpControl({
-        linkId: IDS.PU1,
-        quantity: "pressure",
-        targetId: IDS.J2,
-        target: 30,
-        minSpeed: 0.3,
-        maxSpeed: 1,
-        laggedPumpIds: [],
-        schedule: [],
+    it("passes a minimum speed of zero and start/stop levels within the tank's range", async () => {
+      const model = aVspPump({
+        minSpeed: 0,
+        tankLevels: { tankId: IDS.T1, offLevel: 8, onLevel: 2 },
       });
 
-    const flaggedPumps = async (builder: HydraulicModelBuilder) =>
-      entityIdsOf(await validateModelAttributes(builder.build()), RULE_ID);
-
-    it("flags a pump whose downstream node reaches its upstream node", async () => {
-      const builder = withVsp(aPumpFrom(IDS.J1)).aPipe(IDS.P2, {
-        startNodeId: IDS.J3,
-        endNodeId: IDS.J1,
-      });
-
-      expect(await flaggedPumps(builder)).toEqual([IDS.PU1]);
-      expect(severityOf(RULE_ID)).toBe("warning");
+      expect(await vspIssues(model)).toEqual([]);
     });
 
-    it("flags a loop that returns through a control valve", async () => {
-      const builder = withVsp(aPumpFrom(IDS.J1)).aValve(IDS.V1, {
-        startNodeId: IDS.J3,
-        endNodeId: IDS.J1,
-        kind: "prv",
-      });
+    it("flags a pressure target that is not above zero", async () => {
+      const model = aVspPump({ target: 0 });
 
-      expect(await flaggedPumps(builder)).toEqual([IDS.PU1]);
+      expect(await vspIssues(model)).toEqual([
+        "pump.variableSpeedPressureTargetValue.positive",
+      ]);
+      expect(severityOf("pump.variableSpeedPressureTargetValue.positive")).toBe(
+        "error",
+      );
     });
 
-    it("does not flag a pump with no way back", async () => {
-      expect(await flaggedPumps(withVsp(aPumpFrom(IDS.J1)))).toBeUndefined();
+    it("ignores the fixed pressure target while a schedule sets it", async () => {
+      const model = aVspPump({
+        target: 0,
+        schedule: [{ time: 0, target: 30 }],
+      });
+
+      expect(await vspIssues(model)).toEqual([]);
+    });
+
+    it("flags schedule times out of order", async () => {
+      const model = aVspPump({
+        schedule: [
+          { time: 0, target: 30 },
+          { time: 7200, target: 30 },
+          { time: 3600, target: 30 },
+        ],
+      });
+
+      expect(await vspIssues(model)).toEqual([
+        "pump.variableSpeedSchedule.timesInSequence",
+      ]);
+      expect(severityOf("pump.variableSpeedSchedule.timesInSequence")).toBe(
+        "error",
+      );
+    });
+
+    it("warns about repeated schedule times", async () => {
+      const model = aVspPump({
+        schedule: [
+          { time: 0, target: 30 },
+          { time: 0, target: 40 },
+        ],
+      });
+
+      expect(await vspIssues(model)).toEqual([
+        "pump.variableSpeedSchedule.timesDistinct",
+      ]);
+      expect(severityOf("pump.variableSpeedSchedule.timesDistinct")).toBe(
+        "warning",
+      );
+    });
+
+    it("flags a pressure schedule target that is not above zero", async () => {
+      const model = aVspPump({
+        schedule: [
+          { time: 0, target: 30 },
+          { time: 3600, target: 0 },
+        ],
+      });
+
+      expect(await vspIssues(model)).toEqual([
+        "pump.variableSpeedSchedule.pressureTargetsPositive",
+      ]);
+    });
+
+    it("accepts a flow schedule target of zero", async () => {
+      const model = aVspPump({
+        quantity: "flow",
+        targetId: IDS.P1,
+        schedule: [
+          { time: 0, target: 30 },
+          { time: 3600, target: 0 },
+        ],
+      });
+
+      expect(await vspIssues(model)).toEqual([]);
+    });
+
+    it("flags a negative minimum speed", async () => {
+      const model = aVspPump({ minSpeed: -0.1 });
+
+      expect(await vspIssues(model)).toEqual([
+        "pump.variableSpeedMinSpeed.nonNegative",
+      ]);
+      expect(severityOf("pump.variableSpeedMinSpeed.nonNegative")).toBe(
+        "error",
+      );
+    });
+
+    it("flags a maximum speed of zero", async () => {
+      const model = aVspPump({ maxSpeed: 0 });
+
+      expect(await vspIssues(model)).toEqual([
+        "pump.variableSpeedMaxSpeed.positive",
+      ]);
+      expect(severityOf("pump.variableSpeedMaxSpeed.positive")).toBe("error");
+    });
+
+    it("warns when a start/stop level is outside the tank's range", async () => {
+      const model = aVspPump({
+        tankLevels: { tankId: IDS.T1, offLevel: 12, onLevel: 2 },
+      });
+
+      expect(await vspIssues(model)).toEqual([
+        "pump.variableSpeedTankLevelSetting.withinTankLevels",
+      ]);
+      expect(
+        severityOf("pump.variableSpeedTankLevelSetting.withinTankLevels"),
+      ).toBe("warning");
+    });
+
+    it("flags a start/stop on level that is not below the off level, ahead of the range warning", async () => {
+      const model = aVspPump({
+        tankLevels: { tankId: IDS.T1, offLevel: 11, onLevel: 12 },
+      });
+
+      expect(await vspIssues(model)).toEqual([
+        "pump.variableSpeedTankLevelSetting.onBelowOff",
+      ]);
+      expect(severityOf("pump.variableSpeedTankLevelSetting.onBelowOff")).toBe(
+        "error",
+      );
     });
   });
 
@@ -1321,6 +1780,64 @@ describe("validateModelAttributes with inferred roughness", () => {
 
     it("stays quiet for a pipe without a material", async () => {
       expect(await materialIssues(modelWith({}))).toEqual([]);
+    });
+
+    describe("a known material with invalid entries", () => {
+      const withEntries = (
+        entries: { age: number; roughness: number }[],
+        pipe: { roughness?: number | null; year?: number } = {},
+      ) =>
+        HydraulicModelBuilder.with()
+          .aPipeMaterial({ label: "Cast Iron", entries })
+          .aPipe(1, {
+            label: "P1",
+            material: "Cast Iron",
+            roughness: null,
+            diameter: 100,
+            length: 100,
+            ...pipe,
+          })
+          .build();
+
+      it.each([
+        ["no entry at age 0", [{ age: 10, roughness: 120 }]],
+        [
+          "a repeated age",
+          [
+            { age: 0, roughness: 120 },
+            { age: 0, roughness: 90 },
+          ],
+        ],
+        [
+          "a negative age",
+          [
+            { age: 0, roughness: 120 },
+            { age: -5, roughness: 90 },
+          ],
+        ],
+        [
+          "a roughness of zero",
+          [
+            { age: 0, roughness: 120 },
+            { age: 20, roughness: 0 },
+          ],
+        ],
+      ])("flags a pipe using a material with %s", async (_case, entries) => {
+        const model = withEntries(entries, { year: new Date().getFullYear() });
+
+        expect(await materialIssues(model)).toEqual([
+          "pipe.material.validEntries",
+        ]);
+        expect(severityOf("pipe.material.validEntries")).toBe("error");
+      });
+
+      it("ignores a pipe whose own roughness overrides the material", async () => {
+        const model = withEntries([{ age: 10, roughness: 120 }], {
+          roughness: 130,
+        });
+
+        expect(await materialIssues(model)).toEqual([]);
+      });
     });
 
     describe("a known material that yields no roughness", () => {

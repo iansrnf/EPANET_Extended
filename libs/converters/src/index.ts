@@ -1,9 +1,10 @@
 export type { ParseNetworkData, ParserResult } from "./parser";
 export type { Converter } from "./converter";
-export type { ParserInput, SourceFile } from "./source-file";
+export type { ParserInput, SourceFile, SourceFileSlice } from "./source-file";
 export type {
   ControlData,
   CustomAttributeData,
+  CustomerPointConnectionData,
   CustomerPointData,
   CustomAttributeType,
   CustomAttributeValues,

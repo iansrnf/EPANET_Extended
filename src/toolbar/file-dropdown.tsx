@@ -20,6 +20,7 @@ import {
   FolderInputIcon,
   FolderOutputIcon,
   ZonesIcon,
+  SensorsIcon,
 } from "src/icons";
 import { useAtomValue, useSetAtom } from "jotai";
 import { dialogAtom } from "src/state/dialog";
@@ -38,6 +39,7 @@ import { projectExtension } from "src/commands/save-project";
 import { useUserTracking } from "src/infra/user-tracking";
 import { useTranslate } from "src/hooks/use-translate";
 import { useOpenCustomerPointsImport } from "src/commands/open-customer-points-import";
+import { useOpenSensorDataImport } from "src/commands/open-sensor-data-import";
 import { useOpenZonesImport } from "src/commands/open-zones-import";
 import { useImportZonesDisabled } from "src/hooks/use-import-zones-disabled";
 import { useImportCustomerPointsDisabled } from "src/hooks/use-import-customer-points-disabled";
@@ -291,6 +293,7 @@ const NewProjectSubmenu = ({ floating }: { floating: boolean }) => {
 };
 
 const ImportSubmenu = ({ floating }: { floating: boolean }) => {
+  const importSensorData = useOpenSensorDataImport();
   const importCustomerPoints = useOpenCustomerPointsImport();
   const openZonesImport = useOpenZonesImport();
   const importZonesDisabled = useImportZonesDisabled();
@@ -330,6 +333,10 @@ const ImportSubmenu = ({ floating }: { floating: boolean }) => {
           >
             <ZonesIcon />
             {translate("importZones.menuTitle")}
+          </StyledItem>
+          <StyledItem onSelect={() => importSensorData({ source: "toolbar" })}>
+            <SensorsIcon />
+            {translate("sensorData.menuEntry")}
           </StyledItem>
         </DDSubContent>
       </DD.Portal>

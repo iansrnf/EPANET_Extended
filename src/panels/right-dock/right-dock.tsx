@@ -1,5 +1,6 @@
 import { memo, useCallback } from "react";
 import { useAtomValue } from "jotai";
+import { sensorsAtom } from "src/state/sensor-data";
 import {
   DndContext,
   PointerSensor,
@@ -39,6 +40,7 @@ export const RightDock = memo(function RightDockInner() {
   const reorderPanel = useReorderPanel();
   const closePanel = useClosePanel();
   const hydraulicModel = useAtomValue(stagingModelDerivedAtom);
+  const importedSensors = useAtomValue(sensorsAtom);
 
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 4 } }),
@@ -60,8 +62,12 @@ export const RightDock = memo(function RightDockInner() {
 
   const descriptionOf = useCallback(
     (entry: PlacedPanel) =>
-      panelDescription(entry.panel, { translate, hydraulicModel }),
-    [translate, hydraulicModel],
+      panelDescription(entry.panel, {
+        translate,
+        hydraulicModel,
+        sensors: importedSensors,
+      }),
+    [translate, hydraulicModel, importedSensors],
   );
 
   const handleTabChange = useCallback(

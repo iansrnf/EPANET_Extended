@@ -3,6 +3,8 @@ export * from "./simulation-settings";
 export {
   buildInp,
   buildInpToFile,
+  buildSimulationInp,
+  buildSimulationInpBytes,
   chooseUnitSystem,
   isUsUnitSystem,
   getLsxRequirements,
@@ -12,6 +14,8 @@ export {
   type BuildOptions,
   type EpanetUnitSystem,
   type LsxRequirements,
+  type SimulationInp,
+  type SimulationInpOptions,
 } from "./build-inp";
 export * from "./results-store";
 export { InMemoryKeyBufferStore } from "./in-memory-key-buffer-store";

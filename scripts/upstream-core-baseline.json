@@ -1,0 +1,23 @@
+{
+  "reviewedOn": "2026-12-03",
+  "sourceHead": "a2080d563684be8ab3d587ab90704fa53f840d8f",
+  "previousSourceHead": "804d7aa0d",
+  "localFeatureBaseline": "dbf5ad44e",
+  "recoveryCheckpoint": "New Look Step 3.2",
+  "localProjectFormatVersion": 32,
+  "preserved": [
+    "Map providers, location, flow animation, 3D controls and raster optimization",
+    "Logger live/history graphs, PSI comparison and shared playback timeline",
+    "Pump definitions and native GIS model builder",
+    "Memory simulation fallback and existing project migrations 1 through 30"
+  ],
+  "excluded": [
+    "Upstream map-theme persistence and selection-set migrations in occupied slots 29 and 30",
+    "Welcome screen, branding, billing, trial email and analytics-only changes",
+    "Cosmetic shared UI restyling"
+  ],
+  "limitations": [
+    "Custom and upstream project formats have different migration histories",
+    "Optional private converter and scripting implementations are not included in the reference checkout"
+  ]
+}

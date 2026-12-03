@@ -25,7 +25,8 @@ export type SourceUnits = {
   customerDemand?: FlowUnit;
 };
 
-export type SourceCrs = { type: "epsg"; code: number } | { type: "unknown" };
+export type SourceCrs =
+  { type: "epsg"; code: number } | { type: "xy-grid" } | { type: "unknown" };
 
 export type CustomAttributeType = "text" | "number";
 
@@ -98,6 +99,7 @@ export type ValveData = LinkData & {
   minorLoss?: number;
   initialStatus?: ValveStatus;
   targetNodeRef?: string;
+  curveRef?: string;
 };
 
 export type PumpData = LinkData & {
@@ -142,11 +144,18 @@ export type SelectionSetData = {
   linkRefs: string[];
 };
 
+export type CustomerPointConnectionData = {
+  pipeRef: string;
+  nodeRef: string;
+  snapPoint?: Position;
+};
+
 export type CustomerPointData = {
   ref: string;
   label?: string;
   coordinates: Position;
   demands?: DemandData[];
+  connection?: CustomerPointConnectionData;
   customAttributes?: CustomAttributeValues;
 };
 
@@ -178,7 +187,8 @@ export type TankFloatControlData = {
   type: "tankFloat";
   link: ControlLinkRef;
   tankRef: string;
-  reopenDrop: number;
+  minLevel: number;
+  continuousRegulation?: boolean;
 };
 
 export type VariableSpeedPumpQuantity = "pressure" | "level" | "flow";

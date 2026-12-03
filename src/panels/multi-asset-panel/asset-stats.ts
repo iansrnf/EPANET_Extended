@@ -1,5 +1,10 @@
 import { Unit } from "@epanet-js/quantity";
-import { UnitsSpec, FormattingSpec } from "@epanet-js/project-settings";
+import {
+  UnitsSpec,
+  FormattingSpec,
+  getDecimals,
+  getLeakageUnits,
+} from "@epanet-js/project-settings";
 import type { ResultsReader } from "@epanet-js/simulation";
 import type { SimulationSettings } from "src/simulation/simulation-settings";
 import type { RoughnessInferrer } from "@epanet-js/hydraulic-model";
@@ -26,6 +31,7 @@ import {
   DEFAULT_MIXING_FRACTION,
   DEFAULT_SPEED,
   DEFAULT_INITIAL_QUALITY,
+  isValveSettingSetByControl,
 } from "@epanet-js/hydraulic-model";
 import {
   Patterns,
@@ -51,6 +57,7 @@ import {
 type Section =
   | "activeTopology"
   | "modelAttributes"
+  | "leakage"
   | "quality"
   | "energy"
   | "simulationResults"
@@ -77,6 +84,7 @@ export type ComputedMultiAssetData = {
 const emptyAssetPropertySections = (): AssetPropertySections => ({
   activeTopology: [],
   modelAttributes: [],
+  leakage: [],
   quality: [],
   energy: [],
   simulationResults: [],
@@ -131,7 +139,7 @@ export const computeAssetsStats = (
   };
 
   const valveHasControl = (valveId: AssetId) =>
-    hydraulicModel.controlsLookup.hasControls(valveId);
+    isValveSettingSetByControl(hydraulicModel.controlsLookup, valveId);
 
   for (const asset of assets) {
     switch (asset.type) {
@@ -412,6 +420,7 @@ const buildJunctionSections = (
       "elevation",
       "emitterCoefficient",
     ]),
+    leakage: [],
     quality: getStatsForProperties(statsMap, [
       "initialQuality",
       "chemicalSourceType",
@@ -494,6 +503,27 @@ const appendPipeStats = (
     formatting,
     id,
   );
+  const leakageUnits = getLeakageUnits(units);
+  updateQuantityStats(
+    statsMap,
+    "leakArea",
+    pipe.leakArea ?? 0,
+    units,
+    formatting,
+    id,
+    {
+      unit: leakageUnits.leakArea,
+    },
+  );
+  updateQuantityStats(
+    statsMap,
+    "leakExpansion",
+    pipe.leakExpansion ?? 0,
+    units,
+    formatting,
+    id,
+    { unit: leakageUnits.leakExpansion },
+  );
   updateQuantityStats(
     statsMap,
     "bulkReactionCoeff",
@@ -571,6 +601,17 @@ const appendPipeStats = (
   if (headloss !== null) {
     updateQuantityStats(statsMap, "headloss", headloss, units, formatting, id);
   }
+  if (pipeSim) {
+    updateQuantityStats(
+      statsMap,
+      "leakage",
+      pipeSim.leakage ?? 0,
+      units,
+      formatting,
+      id,
+      { unit: units.flow, decimals: getDecimals(formatting, "flow") },
+    );
+  }
   if (status !== null) {
     const statusLabel = "pipe." + status;
     updateCategoryStats(statsMap, "pipeStatus", statusLabel, id);
@@ -617,6 +658,7 @@ const buildPipeSections = (
       "material",
       "year",
     ]),
+    leakage: getStatsForProperties(statsMap, ["leakArea", "leakExpansion"]),
     quality: getStatsForProperties(statsMap, [
       "bulkReactionCoeff",
       "wallReactionCoeff",
@@ -632,6 +674,7 @@ const buildPipeSections = (
       "velocity",
       "unitHeadloss",
       "headloss",
+      "leakage",
       "pipeStatus",
       "waterAge",
       "waterTrace",
@@ -849,8 +892,7 @@ const buildPumpSections = (
 ): AssetPropertySections => {
   // Remove pumpName row if no pumps have named curves
   const pumpNameStats = statsMap.get("pumpName") as
-    | LiteralCategoryAcc
-    | undefined;
+    LiteralCategoryAcc | undefined;
   if (
     pumpNameStats &&
     pumpNameStats.seen.size === 0 &&
@@ -885,6 +927,7 @@ const buildPumpSections = (
       "speed",
       "speedPattern",
     ]),
+    leakage: [],
     quality: [],
     energy: getStatsForProperties(statsMap, [
       "efficiencyCurve",
@@ -1013,6 +1056,7 @@ const buildValveSections = (
       "diameter",
       "minorLoss",
     ]),
+    leakage: [],
     quality: [],
     energy: [],
     demands: [],
@@ -1153,6 +1197,7 @@ const buildReservoirSections = (
       "head",
       "headPattern",
     ]),
+    leakage: [],
     quality: getStatsForProperties(statsMap, [
       "initialQuality",
       "chemicalSourceType",
@@ -1409,8 +1454,7 @@ const buildTankSections = (
 ): AssetPropertySections => {
   // Remove volumeCurve row if no tanks actually have curves
   const curveStats = statsMap.get("volumeCurve") as
-    | LiteralCategoryAcc
-    | undefined;
+    LiteralCategoryAcc | undefined;
   if (curveStats && curveStats.seen.size === 0 && !!curveStats.emptyBucket) {
     statsMap.delete("volumeCurve");
   }
@@ -1428,6 +1472,7 @@ const buildTankSections = (
       "minVolume",
       "canOverflow",
     ]),
+    leakage: [],
     quality: getStatsForProperties(statsMap, [
       "initialQuality",
       "mixingModel",

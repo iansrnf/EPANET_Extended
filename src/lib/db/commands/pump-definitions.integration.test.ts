@@ -114,6 +114,8 @@ describe("pump definition persistence", () => {
       simulationSettings: defaultSimulationSettings,
     });
     await withTransaction("previous-pump-format", (db) => {
+      db.exec("ALTER TABLE pipes DROP COLUMN leak_area");
+      db.exec("ALTER TABLE pipes DROP COLUMN leak_expansion");
       db.exec("ALTER TABLE project DROP COLUMN pump_definitions");
       db.exec("ALTER TABLE pumps DROP COLUMN pump_definition_id");
       db.exec("PRAGMA user_version = 29");

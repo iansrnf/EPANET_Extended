@@ -1,4 +1,4 @@
-import { Curves, type ICurve } from "@epanet-js/hydraulic-model";
+import { Curves, isCurveInUse, type ICurve } from "@epanet-js/hydraulic-model";
 import { ModelOperation } from "../model-operation";
 import { changeSet, replaceCurves } from "../change-sets";
 
@@ -15,6 +15,11 @@ export const changeCurves: ModelOperation<InputData> = (model, { curves }) => {
           "Pump definition curves must be edited through Pump Definition",
         );
       }
+    }
+  }
+  for (const [id, curve] of model.curves) {
+    if (!curves.has(id) && isCurveInUse(model, id)) {
+      throw new Error(`Cannot remove curve ${curve.label}; it is in use`);
     }
   }
   return changeSet(model, "changeCurves", [replaceCurves(curves)]);

@@ -120,6 +120,12 @@ export type ImportCustomerPointsWizardState = {
   type: "importCustomerPointsWizard";
 };
 
+export type ImportSensorDataDialogState = { type: "importSensorData" };
+export type ImportSensorDataWarningDialogState = {
+  type: "importSensorDataWarning";
+  onContinue: () => void;
+};
+
 export type ImportCustomerPointsWarningDialogState = {
   type: "importCustomerPointsWarning";
   onContinue: () => void;
@@ -258,7 +264,9 @@ export type PaywallFeature =
   | "modelBuilder"
   | "convertModel"
   | "runScripts"
-  | "editScripts";
+  | "editScripts"
+  | "scriptAssistant"
+  | "sensorData";
 
 export type FeaturePaywallDialogState = {
   type: "featurePaywall";
@@ -440,6 +448,8 @@ export type DialogState =
   | RebuildStorageProgressDialogState
   | DbUnavailableDialogState
   | PriorityAccessDialogState
+  | ImportSensorDataDialogState
+  | ImportSensorDataWarningDialogState
   | ImportZonesDialogState
   | ImportZonesWarningDialogState
   | AllocateCustomerPointsDialogState

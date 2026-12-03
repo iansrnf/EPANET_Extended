@@ -10,7 +10,7 @@ The type is deliberately not called `Selection`: `window.Selection` is a built-i
 
 ## Outside this module, go through `USelection`
 
-Import only from `src/selection`, and build or read selections only through `USelection` — never construct the per-kind object or index its arrays directly. ESLint blocks imports of the module's internal files and object literals with `asset` and `customerPoint` keys.
+Import from `src/selection/core` in non-React code. UI code can use `src/selection`, which also exports the React hook. Both public entries expose the same `USelection`, `Sel`, and `Category`. Build or read selections only through `USelection` — never construct the per-kind object or index its arrays directly. ESLint blocks imports of the module's internal files and object literals with `asset` and `customerPoint` keys.
 
 ## Don't detach `USelection` methods
 

@@ -1,6 +1,6 @@
 import type { Converter } from "@epanet-js/converters";
 
-export type ConverterVendor = "synergi";
+export type ConverterVendor = "synergi" | "infoworks";
 
 export type RegisteredConverter = {
   vendor: ConverterVendor;
@@ -8,8 +8,7 @@ export type RegisteredConverter = {
 };
 
 export type ConverterSettings = {
-  parseSelectionSets: boolean;
-  freeDischargeInlet: boolean;
+  floatValves: boolean;
   remoteSetpointPrv: boolean;
   variableSpeedPumps: boolean;
   flowModulatingValves: boolean;

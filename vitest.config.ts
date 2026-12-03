@@ -3,6 +3,15 @@ import { defineConfig } from "vitest/config";
 
 import react from "@vitejs/plugin-react";
 import tsconfigPaths from "vite-tsconfig-paths";
+import { createRequire } from "node:module";
+import path from "node:path";
+
+const require = createRequire(path.join(__dirname, "package.json"));
+const deckEntry = require.resolve("@deck.gl/core");
+const shaderEntry = require.resolve("@luma.gl/shadertools", {
+  paths: [deckEntry],
+});
+const wgslEntry = require.resolve("wgsl_reflect", { paths: [shaderEntry] });
 
 loadEnvConfig(__dirname);
 
@@ -13,7 +22,10 @@ export default defineConfig({
     alias: [
       {
         find: /^wgsl_reflect$/,
-        replacement: "wgsl_reflect/wgsl_reflect.module.js",
+        replacement: path.join(
+          path.dirname(wgslEntry),
+          "wgsl_reflect.module.js",
+        ),
       },
     ],
   },

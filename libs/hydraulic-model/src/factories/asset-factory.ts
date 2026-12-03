@@ -26,14 +26,16 @@ export type PipeBuildData = {
   coordinates?: Position[];
   connections?: LinkConnections;
   initialStatus?: PipeStatus;
-  diameter?: number;
-  roughness?: number;
+  diameter?: number | null;
+  roughness?: number | null;
   minorLoss?: number;
   length?: number;
   bulkReactionCoeff?: number;
   wallReactionCoeff?: number;
   material?: string;
   year?: number;
+  leakArea?: number;
+  leakExpansion?: number;
   isActive?: boolean;
   customAttributes?: Record<string, string | number | null>;
 };
@@ -46,7 +48,7 @@ export type PumpBuildData = {
   connections?: LinkConnections;
   definitionType?: PumpDefinitionType;
   pumpDefinitionId?: string;
-  power?: number;
+  power?: number | null;
   curve?: CurvePoint[];
   curveId?: CurveId;
   speed?: number;
@@ -78,7 +80,7 @@ export type ReservoirBuildData = {
   id?: AssetId;
   label?: string;
   coordinates?: Position;
-  head?: number;
+  head?: number | null;
   relativeHead?: number;
   elevation?: number | null;
   headPatternId?: PatternId;
@@ -95,11 +97,11 @@ export type TankBuildData = {
   label?: string;
   coordinates?: Position;
   elevation?: number | null;
-  initialLevel?: number;
-  minLevel?: number;
-  maxLevel?: number;
+  initialLevel?: number | null;
+  minLevel?: number | null;
+  maxLevel?: number | null;
   minVolume?: number;
-  diameter?: number;
+  diameter?: number | null;
   overflow?: boolean;
   mixingModel?: TankMixingModel;
   mixingFraction?: number;
@@ -167,6 +169,8 @@ export class AssetFactory {
     wallReactionCoeff,
     material,
     year,
+    leakArea,
+    leakExpansion,
     isActive = true,
     customAttributes,
   }: PipeBuildData = {}): Pipe {
@@ -184,6 +188,8 @@ export class AssetFactory {
       wallReactionCoeff,
       material,
       year,
+      leakArea,
+      leakExpansion,
       isActive,
     });
     return applyCustomAttributes(pipe, customAttributes);

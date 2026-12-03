@@ -16,6 +16,7 @@ import {
   UnitsSpec,
   QuantityProperty,
   getDecimals,
+  getPropertyUnit,
 } from "@epanet-js/project-settings";
 import {
   type ResultsReader,
@@ -343,7 +344,9 @@ const appendLabel = (
   if (value === null || value === undefined || Number.isNaN(value)) return;
 
   if (isPsiPressureProperty(property)) value *= psiFactor;
-  const unit = symbologyUnitFor(property, units);
+  const unit = pressurePropertyFor(property)
+    ? symbologyUnitFor(property, units)
+    : getPropertyUnit(property, units);
   const quantityProperty = pressurePropertyFor(property)
     ? "pressure"
     : (property as QuantityProperty);

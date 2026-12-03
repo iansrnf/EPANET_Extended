@@ -91,3 +91,47 @@ function aModel() {
   );
   return { model, labelManager: factories.labelManager };
 }
+
+const TANK_IDS = { T1: 1, C1: 10, C2: 11 } as const;
+
+const volumePoints = [
+  { x: 0, y: 0 },
+  { x: 10, y: 100 },
+];
+
+const aModelWithATankCurve = () =>
+  HydraulicModelBuilder.with()
+    .aCurve({
+      id: TANK_IDS.C1,
+      label: "TANK-VOL",
+      type: "volume",
+      points: volumePoints,
+    })
+    .aCurve({
+      id: TANK_IDS.C2,
+      label: "SPARE",
+      type: "volume",
+      points: volumePoints,
+    })
+    .aTank(TANK_IDS.T1, { volumeCurveId: TANK_IDS.C1 })
+    .build();
+
+describe("changeCurves", () => {
+  it("removes a curve no asset uses", () => {
+    const model = aModelWithATankCurve();
+    const curves = new Map(model.curves);
+    curves.delete(TANK_IDS.C2);
+
+    expect(() => changeCurves(model, { curves })).not.toThrow();
+  });
+
+  it("refuses to remove a curve an asset uses", () => {
+    const model = aModelWithATankCurve();
+    const curves = new Map(model.curves);
+    curves.delete(TANK_IDS.C1);
+
+    expect(() => changeCurves(model, { curves })).toThrow(
+      "Cannot remove curve TANK-VOL; it is in use",
+    );
+  });
+});

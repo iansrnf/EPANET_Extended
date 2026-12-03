@@ -1,7 +1,13 @@
 import { HydraulicModelBuilder } from "@epanet-js/hydraulic-model-testing";
 import { HydraulicModel } from "src/hydraulic-model";
 import { SimulationSettingsBuilder } from "src/__helpers__/simulation-settings-builder";
-import { buildInp, buildInpToFile, getLsxRequirements } from "./build-inp";
+import {
+  buildInp,
+  buildInpToFile,
+  buildSimulationInp,
+  buildSimulationInpBytes,
+  getLsxRequirements,
+} from "./build-inp";
 import { FlowModulatingValveControl } from "@epanet-js/hydraulic-model";
 import { presets } from "@epanet-js/project-settings";
 import { defaultSimulationSettings } from "src/simulation/simulation-settings";
@@ -552,6 +558,7 @@ describe("build inp", () => {
         remoteSetpointPrvs: [],
         variableSpeedPumps: [],
         flowModulatingValves: [hydraulicModel.assets.get(IDS.V1)!.label],
+        levelOpeningValves: [],
       });
     });
   });
@@ -2513,6 +2520,54 @@ THEN LINK {{1}} STATUS IS OPEN`,
     });
   });
 
+  describe("leakage", () => {
+    it("writes [LEAKAGE] rows for pipes with leak area or expansion", () => {
+      const IDS = { J1: 1, J2: 2, J3: 3, P1: 4, P2: 5, P3: 6 } as const;
+      const hydraulicModel = HydraulicModelBuilder.with()
+        .aJunction(IDS.J1)
+        .aJunction(IDS.J2)
+        .aJunction(IDS.J3)
+        .aPipe(IDS.P1, {
+          startNodeId: IDS.J1,
+          endNodeId: IDS.J2,
+          leakArea: 1.5,
+          leakExpansion: 0.01,
+        })
+        .aPipe(IDS.P2, {
+          startNodeId: IDS.J2,
+          endNodeId: IDS.J3,
+          leakExpansion: 0.02,
+        })
+        .aPipe(IDS.P3, { startNodeId: IDS.J1, endNodeId: IDS.J3 })
+        .build();
+
+      const inp = buildInp(hydraulicModel, {
+        units: presets.LPS.units,
+        simulationSettings: defaultSimulationSettings,
+      });
+
+      const leakageSection = inp.split("[LEAKAGE]")[1].split("[")[0];
+      expect(leakageSection).toContain("4\t1.5\t0.01");
+      expect(leakageSection).toContain("5\t0\t0.02");
+      expect(leakageSection).not.toContain("6\t");
+    });
+
+    it("omits [LEAKAGE] when no pipe leaks", () => {
+      const hydraulicModel = HydraulicModelBuilder.with()
+        .aJunction(1)
+        .aJunction(2)
+        .aPipe(3, { startNodeId: 1, endNodeId: 2 })
+        .build();
+
+      const inp = buildInp(hydraulicModel, {
+        units: presets.LPS.units,
+        simulationSettings: defaultSimulationSettings,
+      });
+
+      expect(inp).not.toContain("[LEAKAGE]");
+    });
+  });
+
   describe("emitters", () => {
     it("writes [EMITTERS] section when junctions have emitter coefficients", () => {
       const IDS = { J1: 1, J2: 2 };
@@ -3088,5 +3143,59 @@ describe("build inp to file", () => {
     for (const chunk of chunks) {
       expect(chunk.length).toBeLessThan(bufferSize + 1024);
     }
+  });
+});
+
+describe("build simulation inp as bytes", () => {
+  it("encodes exactly the text of the string build", () => {
+    const IDS = { R1: 1, T1: 2, PU1: 3, J0: 10 };
+    const JUNCTIONS = 20000;
+    const builder = HydraulicModelBuilder.with()
+      .aDemandPattern(4, "DAILY", [0.8, 1.2, 1.0])
+      .aReservoir(IDS.R1, { head: 100 })
+      .aTank(IDS.T1, { elevation: 50 })
+      .aJunction(IDS.J0, { elevation: 10 })
+      .aPump(IDS.PU1, { startNodeId: IDS.R1, endNodeId: IDS.J0 })
+      .aRule({
+        ruleId: "Réservoir-été",
+        template: `RULE {{id}}
+IF SYSTEM TIME > 6
+THEN LINK {{0}} STATUS IS OPEN`,
+        assetReferences: [{ assetId: IDS.PU1, isActionTarget: true }],
+      });
+    for (let i = 1; i <= JUNCTIONS; i++) {
+      const junctionId = IDS.J0 + i * 2;
+      const previousId = i === 1 ? IDS.J0 : junctionId - 2;
+      builder
+        .aJunction(junctionId, { elevation: 10 + i / 7 })
+        .aJunctionDemand(junctionId, [{ baseDemand: i / 3, patternId: 4 }])
+        .aPipe(junctionId + 1, {
+          startNodeId: previousId,
+          endNodeId: junctionId,
+          length: 12.345 + i,
+          diameter: 150,
+          roughness: 130,
+        });
+    }
+    builder.aPipe(IDS.J0 - 1, {
+      startNodeId: IDS.J0 + JUNCTIONS * 2,
+      endNodeId: IDS.T1,
+    });
+    const hydraulicModel = builder.build();
+    const options = {
+      simulationSettings: SimulationSettingsBuilder.with()
+        .timing({ duration: 86400 })
+        .qualitySimulationType("chemical")
+        .build(),
+      units: presets.LPS.units,
+      headlossFormula: "H-W" as const,
+    };
+
+    const bytes = buildSimulationInpBytes(hydraulicModel, options);
+
+    expect(bytes.length).toBeGreaterThan(1024 * 1024);
+    expect(new TextDecoder().decode(bytes)).toEqual(
+      buildSimulationInp(hydraulicModel, options),
+    );
   });
 });

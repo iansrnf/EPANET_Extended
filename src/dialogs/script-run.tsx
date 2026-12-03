@@ -102,11 +102,9 @@ const RunProgress = ({
           />
         )}
       </Progress.Root>
-      {run.progressMessage && (
-        <p className="mt-2 text-size-base text-subtle truncate">
-          {run.progressMessage}
-        </p>
-      )}
+      <p className="mt-2 text-size-base text-subtle truncate">
+        {run.progressMessage || "\u00a0"}
+      </p>
     </div>
   );
 };

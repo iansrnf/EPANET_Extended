@@ -35,6 +35,7 @@ import {
   EyeOff,
   FastForward,
   File,
+  Files,
   FileBox,
   FileCode,
   Braces,
@@ -52,6 +53,8 @@ import {
   Grid2X2,
   GripVertical,
   History,
+  Languages,
+  Lightbulb,
   House,
   HousePlus,
   Info,
@@ -81,6 +84,7 @@ import {
   Pin,
   PinOff,
   Play,
+  Radio,
   Plus,
   RectangleHorizontal,
   Redo2,
@@ -114,6 +118,7 @@ import {
   User,
   Waves,
   Waypoints,
+  Repeat2,
   X,
   CirclePause,
   Zap,
@@ -222,6 +227,7 @@ export const LabelsIcon = icon(Type);
 export const CheckIcon = icon(Check);
 export const KeyboardIcon = icon(Keyboard);
 export const FileIcon = icon(File);
+export const FilesIcon = icon(Files);
 export const FileAddIcon = icon(FilePlus);
 export const FilePlusCornerIcon = icon(FilePlus2);
 export const FileTextIcon = icon(FileText);
@@ -251,6 +257,8 @@ export const RedoIcon = icon(Redo2);
 export const SaveIcon = icon(Save);
 export const SaveAllIcon = icon(SaveAll);
 export const OutdatedSimulationIcon = icon(History);
+export const RecentProjectsIcon = icon(History);
+export const LanguagesIcon = icon(Languages);
 export const RunSimulationIcon = icon(Zap);
 export const TimerIcon = icon(Timer);
 export const CustomerPointIcon = icon(House);
@@ -282,6 +290,7 @@ export const ConnectIcon = icon(Link2);
 export const DisconnectIcon = icon(Link2Off);
 export const HouseIcon = icon(House);
 export const ConnectivityTraceIcon = icon(Waypoints);
+export const TopologyChecksIcon = icon(Repeat2);
 export const OrphanNodeIcon = icon(CircleDotDashed);
 export const EmptyStateIcon = icon(SquircleDashed);
 export const NoIssuesIcon = icon(Goal);
@@ -368,3 +377,6 @@ export { CustomCurveLibraryIcon as CurveLibraryIcon } from "./custom-icons/curve
 export { CustomHglProfileIcon as HglProfileIcon } from "./custom-icons/hgl-profile-icon";
 export { CustomMissingAttributeIcon as MissingAttributeIcon } from "./custom-icons/missing-attribute-icon";
 export { CustomAllocateCustomerPointsIcon as AllocateCustomerPointsIcon } from "./custom-icons/allocate-customer-points-icon";
+
+export const SensorsIcon = icon(Radio);
+export const TipIcon = icon(Lightbulb);

@@ -1333,6 +1333,9 @@ importers:
       ngraph.graph:
         specifier: ^20.0.1
         version: 20.1.2
+      zod:
+        specifier: ^3.23.8
+        version: 3.25.76
     devDependencies:
       '@types/flatbush':
         specifier: ^3.3.0

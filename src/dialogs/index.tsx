@@ -1,4 +1,4 @@
-import { memo, useCallback, useRef } from "react";
+﻿import { memo, useCallback, useRef } from "react";
 import { useAtom, useAtomValue } from "jotai";
 import { dialogAtom } from "src/state/dialog";
 import { LoggerPressureChartDialog } from "src/panels/logger-pressure-chart-dialog";
@@ -8,6 +8,7 @@ import * as dialogState from "src/state/dialog";
 import { useUserTracking } from "src/infra/user-tracking";
 import { LoadingDialog } from "../components/dialog";
 import { WelcomeDialog } from "./welcome";
+
 import { SessionRecoveryDialog } from "./session-recovery";
 import { AppLoadFailedDialog } from "./app-load-failed";
 import { DbUnavailableDialog } from "./db-unavailable";
@@ -83,6 +84,9 @@ import { RecalculateAllElevationsConfirmDialog } from "src/dialogs/recalculate-a
 import { RecomputeElevationsProgressDialog } from "src/dialogs/recompute-elevations-progress-dialog";
 import { AllocateCustomerPointsWarningDialog } from "src/dialogs/allocate-customer-points-warning";
 import { PreSimulationChecksDialog } from "src/dialogs/pre-simulation-checks";
+import { ImportSensorDataDialog } from "./import-sensor-data";
+import { ImportSensorDataWarningDialog } from "./import-sensor-data-warning";
+import { SensorDataPaywallConnector } from "./paywall/sensor-data-connector";
 import { ImportZonesDialog } from "src/dialogs/import-zones-wizard";
 
 export const Dialogs = memo(function Dialogs() {
@@ -90,6 +94,7 @@ export const Dialogs = memo(function Dialogs() {
   const recoverableSessions = useAtomValue(recoverableSessionsAtom);
   const hasRecoverableSession = recoverableSessions.length > 0;
   const userTracking = useUserTracking();
+
   const onClose = useCallback(() => {
     setDialogState(null);
   }, [setDialogState]);
@@ -197,6 +202,17 @@ export const Dialogs = memo(function Dialogs() {
   if (dialog.type === "simulationStorageError") {
     return <SimulationStorageErrorDialog onClose={onClose} />;
   }
+  if (dialog.type === "importSensorData")
+    return <ImportSensorDataDialog onClose={onClose} />;
+  if (dialog.type === "importSensorDataWarning")
+    return (
+      <ImportSensorDataWarningDialog
+        onClose={onClose}
+        onContinue={dialog.onContinue}
+      />
+    );
+  if (dialog.type === "featurePaywall" && dialog.feature === "sensorData")
+    return <SensorDataPaywallConnector onClose={onClose} />;
   if (dialog.type === "importCustomerPointsWizard") {
     return <ImportCustomerPointsWizard isOpen={true} onClose={onClose} />;
   }

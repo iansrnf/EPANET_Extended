@@ -1,4 +1,5 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { getDefaultStore } from "jotai";
 import {
@@ -145,6 +146,31 @@ const pickLaggedPump = (currentLabel: string, pump: string) => {
 
 const highlights = () => getDefaultStore().get(highlightsAtom);
 
+const scheduleCell = (rowIndex: number, colIndex: number) =>
+  within(screen.getAllByRole("row").slice(1)[rowIndex]).getAllByRole(
+    "gridcell",
+  )[colIndex];
+
+const enterScheduleValue = async (
+  user: ReturnType<typeof userEvent.setup>,
+  rowIndex: number,
+  colIndex: number,
+  value: string,
+) => {
+  const cell = scheduleCell(rowIndex, colIndex);
+  await user.click(cell);
+  await user.dblClick(cell);
+  const input = within(cell).getByRole<HTMLInputElement>("textbox");
+  await user.clear(input);
+  await user.keyboard(`${value}{Enter}`);
+};
+
+const HOURLY_SCHEDULE = [
+  { time: 0, target: 30 },
+  { time: 3600, target: 30 },
+  { time: 7200, target: 30 },
+];
+
 describe("VariableSpeedPumpControlsEditor", () => {
   describe("pressure target", () => {
     it("becomes a level target when a tank is chosen", () => {
@@ -231,22 +257,6 @@ describe("VariableSpeedPumpControlsEditor", () => {
       ).not.toBeInTheDocument();
     });
 
-    it("keeps an on level above the off level out of the control", () => {
-      const onChange = renderEditor(aLevelTarget({ tankLevels: T1_LEVELS }));
-
-      enterValue("On below (m)", "6");
-      expect(onChange).not.toHaveBeenCalled();
-      expect(
-        screen.getByText(/On level must be below the off level/),
-      ).toBeInTheDocument();
-
-      enterValue("On below (m)", "2");
-      expect(lastControl(onChange).tankLevels).toEqual({
-        ...T1_LEVELS,
-        onLevel: 2,
-      });
-    });
-
     it("waits for a tank to be chosen on a flow target", () => {
       const onChange = renderEditor(aFlowTarget());
 
@@ -318,5 +328,80 @@ describe("VariableSpeedPumpControlsEditor", () => {
         screen.getByText("Min speed must not be above max speed."),
       ).toBeInTheDocument();
     });
+  });
+
+  it("keeps a negative min speed in the control and marks the field", () => {
+    const onChange = renderEditor(aPressureTarget());
+
+    enterValue("Min speed", "-1");
+
+    expect(lastControl(onChange).minSpeed).toBe(-1);
+    expect(screen.getByLabelText("Value for: Min speed")).toHaveAttribute(
+      "aria-invalid",
+      "true",
+    );
+  });
+
+  it("keeps a pressure target of zero in the control and marks the field", () => {
+    const onChange = renderEditor(aPressureTarget({ target: 30 }));
+
+    enterValue("Pressure (m)", "0");
+
+    expect(lastControl(onChange).target).toBe(0);
+    expect(screen.getByLabelText("Value for: Pressure (m)")).toHaveAttribute(
+      "aria-invalid",
+      "true",
+    );
+  });
+
+  it("keeps an out-of-order schedule time in the control and marks the cells", async () => {
+    const user = userEvent.setup();
+    const onChange = renderEditor(
+      aPressureTarget({ schedule: HOURLY_SCHEDULE }),
+    );
+
+    await enterScheduleValue(user, 1, 0, "3:00");
+
+    expect(lastControl(onChange).schedule.map(({ time }) => time)).toEqual([
+      0, 10800, 7200,
+    ]);
+    expect(scheduleCell(1, 0)).toHaveClass("bg-warning-subtle");
+  });
+
+  it("keeps a pressure schedule target of zero in the control and marks the cell", async () => {
+    const user = userEvent.setup();
+    const onChange = renderEditor(
+      aPressureTarget({ schedule: HOURLY_SCHEDULE }),
+    );
+
+    await enterScheduleValue(user, 1, 1, "0");
+
+    expect(lastControl(onChange).schedule[1]).toEqual({
+      time: 3600,
+      target: 0,
+    });
+    expect(scheduleCell(1, 1)).toHaveClass("bg-warning-subtle");
+  });
+
+  it("keeps a zero max speed in the control", () => {
+    const onChange = renderEditor(aPressureTarget());
+
+    enterValue("Max speed", "0");
+
+    expect(lastControl(onChange).maxSpeed).toBe(0);
+  });
+
+  it("keeps an on level above the off level in the control and warns", () => {
+    const onChange = renderEditor(aLevelTarget({ tankLevels: T1_LEVELS }));
+
+    enterValue("On below (m)", "6");
+
+    expect(lastControl(onChange).tankLevels).toEqual({
+      ...T1_LEVELS,
+      onLevel: 6,
+    });
+    expect(
+      screen.getByText(/On level must be below the off level/),
+    ).toBeInTheDocument();
   });
 });

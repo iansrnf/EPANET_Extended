@@ -10,13 +10,13 @@ import {
   VariableSpeedPumpControl,
   VariableSpeedPumpSchedulePoint,
   VariableSpeedPumpTankLevels,
+  isTimeInSequenceAt,
+  validateLevelSetting,
+  numericChecks,
 } from "@epanet-js/hydraulic-model";
 import type { UnitsSpec } from "@epanet-js/project-settings";
 import { localizeDecimal } from "@epanet-js/i18n";
-import {
-  numericChecks,
-  type PumpReferenceField,
-} from "src/lib/model-attributes-validation";
+import { type PumpReferenceField } from "src/lib/model-attributes-validation";
 import {
   DataGrid,
   type GridColumn,
@@ -37,7 +37,6 @@ import { TextField } from "src/components/form/text-field";
 import { Checkbox } from "src/components/form/Checkbox";
 import { highlightsAtom } from "src/state/highlights";
 import { useUserTracking } from "src/infra/user-tracking";
-import { validateLevelSetting } from "./pump-level-based-controls";
 
 export type VariableSpeedPumpTargets = {
   isValid: (field: PumpReferenceField, value: unknown) => boolean;
@@ -95,6 +94,10 @@ export const VariableSpeedPumpControlsEditor = ({
   const targetCheck =
     control.quantity === "pressure" ? numericChecks.positive : undefined;
   const hasSpeedRangeError = control.minSpeed > control.maxSpeed;
+  const hasMinSpeedWarning =
+    hasSpeedRangeError || !numericChecks.nonNegative(control.minSpeed);
+  const hasMaxSpeedWarning =
+    hasSpeedRangeError || !numericChecks.positive(control.maxSpeed);
   const minSpeedLabel = translate("controls.variableSpeed.minSpeed");
   const maxSpeedLabel = translate("controls.variableSpeed.maxSpeed");
 
@@ -195,13 +198,21 @@ export const VariableSpeedPumpControlsEditor = ({
           }
           disabled={isScheduled}
           validate={targetCheck}
+          commitInvalidValues
           onChangeValue={(value, isEmpty) => {
             if (isEmpty) return;
             update({ target: value });
             track({ quantity: control.quantity });
           }}
           readOnly={readOnly}
-          styleOptions={{ padding: "md", ghostBorder: readOnly }}
+          styleOptions={{
+            padding: "md",
+            ghostBorder: readOnly,
+            variant:
+              !isScheduled && targetCheck && !targetCheck(control.target)
+                ? "warning"
+                : "default",
+          }}
         />
       </InlineField>
 
@@ -233,6 +244,7 @@ export const VariableSpeedPumpControlsEditor = ({
               label={minSpeedLabel}
               displayValue={localizeDecimal(control.minSpeed)}
               validate={numericChecks.nonNegative}
+              commitInvalidValues
               onChangeValue={(value, isEmpty) => {
                 if (isEmpty) return;
                 update({ minSpeed: value });
@@ -242,7 +254,7 @@ export const VariableSpeedPumpControlsEditor = ({
               styleOptions={{
                 padding: "md",
                 ghostBorder: readOnly,
-                variant: hasSpeedRangeError ? "warning" : "default",
+                variant: hasMinSpeedWarning ? "warning" : "default",
               }}
             />
           </VerticalField>
@@ -251,6 +263,7 @@ export const VariableSpeedPumpControlsEditor = ({
               label={maxSpeedLabel}
               displayValue={localizeDecimal(control.maxSpeed)}
               validate={numericChecks.positive}
+              commitInvalidValues
               onChangeValue={(value, isEmpty) => {
                 if (isEmpty) return;
                 update({ maxSpeed: value });
@@ -260,7 +273,7 @@ export const VariableSpeedPumpControlsEditor = ({
               styleOptions={{
                 padding: "md",
                 ghostBorder: readOnly,
-                variant: hasSpeedRangeError ? "warning" : "default",
+                variant: hasMaxSpeedWarning ? "warning" : "default",
               }}
             />
           </VerticalField>
@@ -369,15 +382,8 @@ const TankLevelsSection = ({
       if (tankLevels !== undefined) onChange(undefined);
       return;
     }
-    const nextTank = tanks.find((t) => t.id === next.tankId);
-    if (!nextTank) return;
-    const nextErrors = validateLevelSetting({
-      onLevel: next.onLevel,
-      offLevel: next.offLevel,
-      minLevel: nextTank.minLevel ?? 0,
-      maxLevel: nextTank.maxLevel ?? 0,
-    });
-    if (nextErrors.length === 0) onChange(next);
+    if (!tanks.some((t) => t.id === next.tankId)) return;
+    onChange(next);
   };
 
   const defaultTank =
@@ -713,12 +719,12 @@ const ScheduleGrid = ({
   );
 
   const isTimeInSequence = useCallback(
-    (value: number, rowIndex: number) => {
-      const prev = rowIndex > 0 ? schedule[rowIndex - 1].time : -Infinity;
-      const next =
-        rowIndex < schedule.length - 1 ? schedule[rowIndex + 1].time : Infinity;
-      return value >= prev && value <= next;
-    },
+    (value: number, rowIndex: number) =>
+      isTimeInSequenceAt(
+        schedule.map((point) => point.time),
+        rowIndex,
+        value,
+      ),
     [schedule],
   );
 
@@ -730,12 +736,17 @@ const ScheduleGrid = ({
         emptyValue: 0,
         isReadOnly: (rowIndex) => rowIndex === 0,
         validate: isTimeInSequence,
+        commitInvalidValues: true,
       }),
       floatColumn("target", {
         header: valueHeader,
         size: 80,
         ...(validate
-          ? { validate: (value: number) => validate(value), required: true }
+          ? {
+              validate: (value: number) => validate(value),
+              required: true,
+              commitInvalidValues: true,
+            }
           : { emptyValue: 0 }),
       }),
     ],

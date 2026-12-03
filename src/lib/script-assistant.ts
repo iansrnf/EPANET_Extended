@@ -1,30 +1,46 @@
-import type { ScriptingDocsVariant } from "src/lib/script-language";
+import type { Locale } from "@epanet-js/i18n/locale";
+import type { DocsCandidate } from "@epanet-js/scripting-docs";
 
 export type ScriptAssistantScope =
-  | "script"
-  | "scriptAndOutput"
-  | "anonymizedNetwork"
-  | "network";
+  "script" | "scriptAndOutput" | "anonymizedNetwork" | "fullNetwork";
 
 export type ScriptAssistantRequest = {
   prompt: string;
   source: string;
   scope: ScriptAssistantScope;
-  docsVariant: ScriptingDocsVariant;
+  docsCandidate: DocsCandidate | null;
+  locale: Locale;
 };
 
-export type WrittenScript = { source: string; name: string };
+export type WrittenScript = { source: string; name: string | null };
+
+export type ScriptSyntaxError = {
+  message: string;
+  line: number;
+  column: number;
+};
 
 export type ScriptAssistantFailure =
   | "signedOut"
   | "notEnabled"
   | "limitReached"
   | "tooLong"
+  | "answerTooLong"
   | "unavailable";
 
 export type ScriptAssistantResult =
-  | { status: "written"; script: WrittenScript }
-  | { status: "failed"; reason: ScriptAssistantFailure; detail: string };
+  | {
+      status: "written";
+      script: WrittenScript;
+      syntaxError: ScriptSyntaxError | null;
+      repaired: boolean;
+    }
+  | {
+      status: "failed";
+      reason: ScriptAssistantFailure;
+      detail: string;
+      httpStatus: number;
+    };
 
 export type ScriptAssistant = {
   writeScript: (

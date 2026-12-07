@@ -14,6 +14,7 @@ import {
   zoneTablePanel,
 } from "./data-tables/panel";
 import { hglProfilePanel } from "./hgl-profile/panel";
+import type { ProfileDisplayOptions } from "./hgl-profile/display-options";
 import { networkReviewPanel } from "./network-review/panel";
 import { collectionsPanel } from "./collections/panel";
 import { assetPanel } from "./asset-panel/panel";
@@ -63,7 +64,7 @@ export type PanelContentStateByType = {
   "asset-table": DataGridState;
   "customer-point-table": DataGridState;
   "zone-table": DataGridState;
-  "hgl-profile": undefined;
+  "hgl-profile": ProfileDisplayOptions;
   "network-review": undefined;
   collections: undefined;
   asset: undefined;

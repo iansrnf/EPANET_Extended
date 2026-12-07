@@ -1,10 +1,11 @@
 import type { EChartsOption, SeriesOption } from "echarts";
 import { localizeDecimal } from "@epanet-js/i18n";
 import { roundToSignificantDigits } from "src/infra/rounding";
+import { PRESSURE_COLOR } from "./main-plot/series";
 
 export const STRIP_GRID_TOP = 8;
-export const STRIP_GRID_HEIGHT = 30;
-const STRIP_PROFILE_GAP = 4;
+export const STRIP_GRID_HEIGHT = 60;
+const STRIP_PROFILE_GAP = 8;
 const SIMULATION_TOP_PADDING = 0;
 const CHART_PADDING = 18;
 const Y_AXIS_TICK_LENGTH = 14;
@@ -13,6 +14,8 @@ export const Y_AXIS_LABEL_MARGIN = 22;
 export const X_AXIS_LABEL_MARGIN = 14;
 const SPLIT_LINE_COLOR = "#e5e7eb";
 const AXIS_POINTER_COLOR = "#9ca3af";
+const PRESSURE_AXIS_NAME_GAP = 64;
+const PRESSURE_AXIS_EXTRA_PADDING = 24;
 
 export function profileGridTopOffset(hasSimulation: boolean): number {
   return (
@@ -35,6 +38,12 @@ export type ProfileChartOptionParams = {
   zoomEnd?: number;
   lengthDecimals: number;
   elevationDecimals: number;
+  pressureRange?: { min: number; max: number; interval: number };
+  showPressure?: boolean;
+  pressureUnitLabel?: string;
+  pressureLabel?: string;
+  pressureDecimals?: number;
+  showHeight?: boolean;
 };
 
 export function buildProfileChartOption({
@@ -49,6 +58,12 @@ export function buildProfileChartOption({
   zoomEnd = 100,
   lengthDecimals,
   elevationDecimals,
+  pressureRange,
+  showPressure = false,
+  pressureUnitLabel = "",
+  pressureLabel = "Pressure",
+  pressureDecimals = 2,
+  showHeight = true,
 }: ProfileChartOptionParams): EChartsOption {
   const axisPointer = {
     show: false,
@@ -65,17 +80,64 @@ export function buildProfileChartOption({
     });
   const formatElevation = (val: number) =>
     localizeDecimal(val, { decimals: elevationDecimals });
-
-  const yMinRounded = Math.round(yMin);
-  const yMaxRounded = Math.round(yMax);
-  const yIntervalRounded = Math.round(yInterval);
+  const formatPressure = (val: number) =>
+    localizeDecimal(val, { decimals: pressureDecimals });
+  const resolvedPressureRange = pressureRange ?? {
+    min: yMin,
+    max: yMax,
+    interval: yInterval,
+  };
+  const pressureAxisName = showPressure
+    ? pressureUnitLabel
+      ? `${pressureLabel} (${pressureUnitLabel})`
+      : pressureLabel
+    : "";
+  const rightPadding =
+    CHART_PADDING + (showPressure ? PRESSURE_AXIS_EXTRA_PADDING : 0);
+  const buildPressureAxis = (gridIndex: number, mirrored: boolean) => {
+    const color = mirrored ? "transparent" : PRESSURE_COLOR;
+    return {
+      gridIndex,
+      type: "value" as const,
+      position: "right" as const,
+      show: showPressure,
+      ...resolvedPressureRange,
+      name: pressureAxisName,
+      nameLocation: "middle" as const,
+      nameGap: PRESSURE_AXIS_NAME_GAP,
+      nameRotate: 90,
+      nameTextStyle: { fontSize: 12, color },
+      axisLine: {
+        show: showPressure,
+        onZero: false,
+        lineStyle: { color },
+      },
+      axisTick: {
+        show: showPressure,
+        length: Y_AXIS_TICK_LENGTH,
+        lineStyle: { color },
+      },
+      axisLabel: {
+        show: showPressure,
+        fontSize: 12,
+        hideOverlap: true,
+        margin: Y_AXIS_LABEL_MARGIN,
+        color,
+        formatter: formatPressure,
+      },
+      splitLine: {
+        show: showPressure && !showHeight && !mirrored,
+        lineStyle: { color: SPLIT_LINE_COLOR },
+      },
+    };
+  };
 
   return {
     animation: false,
     grid: [
       {
         top: profileGridTop,
-        right: CHART_PADDING,
+        right: rightPadding,
         bottom: CHART_PADDING,
         left: CHART_PADDING,
         containLabel: true,
@@ -83,7 +145,7 @@ export function buildProfileChartOption({
       {
         top: STRIP_GRID_TOP,
         height: STRIP_GRID_HEIGHT,
-        right: CHART_PADDING,
+        right: rightPadding,
         left: CHART_PADDING,
         containLabel: true,
       },
@@ -118,12 +180,19 @@ export function buildProfileChartOption({
     yAxis: [
       {
         type: "value",
-        min: yMinRounded,
-        max: yMaxRounded,
-        interval: yIntervalRounded,
-        axisTick: { length: Y_AXIS_TICK_LENGTH },
+        min: yMin,
+        max: yMax,
+        interval: yInterval,
+        axisLine: showHeight ? undefined : { show: false },
+        axisTick: {
+          length: Y_AXIS_TICK_LENGTH,
+          show: showHeight ? undefined : false,
+        },
+        splitLine: showHeight ? undefined : { show: false },
         axisLabel: {
+          show: showHeight,
           fontSize: 12,
+          hideOverlap: true,
           margin: Y_AXIS_LABEL_MARGIN,
           formatter: formatElevation,
         },
@@ -131,19 +200,23 @@ export function buildProfileChartOption({
       {
         gridIndex: 1,
         type: "value",
-        min: yMinRounded,
-        max: yMaxRounded,
-        interval: yIntervalRounded,
+        min: yMin,
+        max: yMax,
+        interval: yInterval,
         axisLine: { show: false },
         axisTick: { show: false },
         splitLine: { show: false },
         axisLabel: {
+          show: showHeight,
           fontSize: 12,
+          hideOverlap: true,
           color: "transparent",
           margin: Y_AXIS_LABEL_MARGIN,
           formatter: formatElevation,
         },
       },
+      buildPressureAxis(0, false),
+      buildPressureAxis(1, true),
     ],
     series,
     tooltip: { show: false },

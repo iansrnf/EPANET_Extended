@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState, type RefObject } from "react";
 import throttle from "lodash/throttle";
 import { ProfileLink, ProfilePoint, TerrainPoint } from "./chart-data";
-import { coordinatesAtLength, PathSegment } from "./path-position";
+import { PathSegment } from "./path-position";
 import {
   findLinkAt,
   getTooltipContent,
@@ -10,6 +10,9 @@ import {
 } from "./tooltip-data";
 import { isNearMainPlotLine, pickSldSnap, SNAP_PIXEL_THRESHOLD } from "./snap";
 import type { SldVisibility } from "./sld/visibility";
+import type { PressurePlotData } from "./main-plot/pressure-profile";
+
+const EMPTY_PRESSURE_DATA: PressurePlotData = [];
 
 export { SNAP_PIXEL_THRESHOLD };
 
@@ -36,6 +39,10 @@ interface UseChartCursorParams {
   setHoverHighlight: (marker: HoverMarker | null) => void;
   allowEstimates: boolean;
   sldVisibility: SldVisibility;
+  showElevation?: boolean;
+  showHgl?: boolean;
+  showPressure?: boolean;
+  pressureData?: PressurePlotData;
 }
 
 export function useChartCursor({
@@ -48,6 +55,10 @@ export function useChartCursor({
   setHoverHighlight,
   allowEstimates,
   sldVisibility,
+  showElevation = true,
+  showHgl = true,
+  showPressure = false,
+  pressureData = EMPTY_PRESSURE_DATA,
 }: UseChartCursorParams): ChartCursorState {
   const [cursorState, setCursorState] = useState<ChartCursorState>(null);
 
@@ -59,6 +70,10 @@ export function useChartCursor({
     setHoverHighlight,
     allowEstimates,
     sldVisibility,
+    showElevation,
+    showHgl,
+    showPressure,
+    pressureData,
   });
   depsRef.current = {
     points,
@@ -68,6 +83,10 @@ export function useChartCursor({
     setHoverHighlight,
     allowEstimates,
     sldVisibility,
+    showElevation,
+    showHgl,
+    showPressure,
+    pressureData,
   };
 
   useEffect(() => {
@@ -181,31 +200,20 @@ export function useChartCursor({
           cursorX,
           py,
           deps.points,
+          deps.terrain,
           SNAP_PIXEL_THRESHOLD,
+          {
+            showElevation: deps.showElevation,
+            showHgl: deps.showHgl,
+            showPressure: deps.showPressure,
+            pressureData: deps.pressureData,
+          },
         )
           ? "pointer"
           : "grab";
       }
       chart.getZr().setCursorStyle(cursorStyle);
       /* eslint-enable */
-
-      let marker: HoverMarker | null = null;
-      if (snap?.kind === "node") {
-        marker = {
-          coordinates: deps.points[snap.index].coordinates,
-          nodeType: deps.points[snap.index].nodeType,
-        };
-      } else if (snap?.kind === "link") {
-        const coordinates = coordinatesAtLength(
-          deps.pathSegments,
-          snap.link.midLength,
-        );
-        if (coordinates) marker = { coordinates, linkType: snap.link.type };
-      } else {
-        const coordinates = coordinatesAtLength(deps.pathSegments, cursorX);
-        if (coordinates) marker = { coordinates };
-      }
-      scheduleHover(marker);
 
       const content = getTooltipContent(
         cursorX,
@@ -214,11 +222,25 @@ export function useChartCursor({
         deps.links,
         deps.terrain,
         deps.allowEstimates,
+        deps.pathSegments,
       );
       if (content.kind === "hidden") {
         setCursorState(null);
+        scheduleHover(null);
         return;
       }
+      scheduleHover(
+        content.coordinates
+          ? {
+              coordinates: content.coordinates,
+              nodeType:
+                snap?.kind === "node"
+                  ? deps.points[snap.index].nodeType
+                  : undefined,
+              linkType: snap?.kind === "link" ? snap.link.type : undefined,
+            }
+          : null,
+      );
       setCursorState({ px, py, cursorX: effectivePixelX, content });
     };
 

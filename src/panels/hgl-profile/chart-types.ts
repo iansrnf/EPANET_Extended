@@ -4,7 +4,7 @@ export type ProfilePoint = {
   nodeId: AssetId;
   nodeType: "junction" | "tank" | "reservoir";
   cumulativeLength: number;
-  elevation: number;
+  elevation: number | null;
   head: number | null;
   pressure: number | null;
   label: string;

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { SeriesOption } from "echarts";
 import type { ProfileLink, ProfilePoint } from "../chart-data";
-import { buildSldSeries } from "./series";
+import { buildSldSeries, layoutSldLabel } from "./series";
 import type { SldIcons } from "./use-sld-icons";
 import type { SldVisibility } from "./visibility";
 
@@ -95,6 +95,88 @@ const dataLength = (s: SeriesOption): number => {
 };
 
 describe("buildSldSeries", () => {
+  describe("network path identification", () => {
+    it("identifies nodes and link midpoints using translated types and original names", () => {
+      const IDS = {
+        J1: 1,
+        T1: 2,
+        R1: 3,
+        P1: 4,
+        Pump1: 5,
+        Prv1: 6,
+        Valve1: 7,
+      } as const;
+      const typeLabels: Record<string, string> = {
+        junction: "Nudo",
+        tank: "Tanque",
+        reservoir: "Deposito",
+        pipe: "Tuberia",
+        pump: "Bomba",
+        valve: "Valvula",
+      };
+      const series = buildSldSeries({
+        points: [junction(IDS.J1, 0), tank(IDS.T1, 50), reservoir(IDS.R1, 100)],
+        links: [
+          pipe(IDS.P1, 0, 40),
+          pump(IDS.Pump1, 40, 50),
+          valve(IDS.Prv1, 50, 60, "prv"),
+          valve(IDS.Valve1, 60, 100, "psv"),
+        ],
+        sldY: 10,
+        pipeColor: "#000",
+        nodeColor: "#000",
+        sldIcons: stubIcons,
+        translate: (key) => typeLabels[key],
+      });
+
+      expect(labelData(series, "sldNodeLabels")).toEqual([
+        { name: "Nudo J1", value: [0, 10] },
+        { name: "Tanque T2", value: [50, 10] },
+        { name: "Deposito R3", value: [100, 10] },
+      ]);
+      expect(labelData(series, "sldLinkLabels")).toEqual([
+        { name: "Tuberia P4", value: [20, 10] },
+        { name: "Bomba Pump5", value: [45, 10] },
+        { name: "Valvula V6", value: [55, 10] },
+        { name: "Valvula V7", value: [80, 10] },
+      ]);
+    });
+
+    it("keeps hidden junctions and other valves out of labels even when selected", () => {
+      const IDS = {
+        J1: 1,
+        T1: 2,
+        R1: 3,
+        P1: 4,
+        Pump1: 5,
+        Prv1: 6,
+        Valve1: 7,
+      } as const;
+      const series = buildSldSeries({
+        points: [junction(IDS.J1, 0), tank(IDS.T1, 50), reservoir(IDS.R1, 100)],
+        links: [
+          pipe(IDS.P1, 0, 40),
+          pump(IDS.Pump1, 40, 50),
+          valve(IDS.Prv1, 50, 60, "prv"),
+          valve(IDS.Valve1, 60, 100, "psv"),
+        ],
+        sldY: 0,
+        pipeColor: "#000",
+        nodeColor: "#000",
+        sldIcons: stubIcons,
+        visibility: { showJunctions: false, showOtherValves: false },
+        selectedIds: new Set([IDS.J1, IDS.Valve1]),
+      });
+
+      expect(
+        labelData(series, "sldNodeLabels").map((point) => point.name),
+      ).toEqual(["Tank T2", "Reservoir R3"]);
+      expect(
+        labelData(series, "sldLinkLabels").map((link) => link.name),
+      ).toEqual(["Pipe P4", "Pump Pump5", "Valve V6"]);
+    });
+  });
+
   describe("default visibility (back-compat)", () => {
     it("returns empty array when there are no links", () => {
       expect(
@@ -323,3 +405,61 @@ describe("buildSldSeries", () => {
     });
   });
 });
+
+describe("network path label bounds", () => {
+  it.each([
+    { x: -20, width: 60, left: 4 },
+    { x: 170, width: 60, left: 136 },
+    { x: 70, width: 60, left: 70 },
+  ])("clamps the label at $x inside the chart", ({ x, width, left }) => {
+    expect(layoutSldLabel({ x, y: 8.5, width }, 200)).toEqual({
+      hideOverlap: true,
+      x: left,
+      y: 8.5,
+      align: "left",
+      verticalAlign: "top",
+    });
+  });
+
+  it("keeps the same edge position when layout repeats after a resize", () => {
+    const labelRect = { x: 1449.631, y: 8.5, width: 64.738 };
+    const firstLayout = layoutSldLabel(labelRect, 1500);
+    const secondLayout = layoutSldLabel(
+      {
+        x: firstLayout.x as number,
+        y: firstLayout.y as number,
+        width: labelRect.width,
+      },
+      1500,
+    );
+
+    expect(firstLayout).toMatchObject({
+      hideOverlap: true,
+      y: 8.5,
+      align: "left",
+      verticalAlign: "top",
+    });
+    expect(firstLayout.x).toBeCloseTo(1431.262);
+    expect(secondLayout).toEqual(firstLayout);
+    expect((secondLayout.x as number) + labelRect.width).toBeLessThan(1500);
+  });
+
+  it("truncates a label wider than the viewport", () => {
+    expect(layoutSldLabel({ x: 20, y: 40.5, width: 150 }, 100)).toEqual({
+      hideOverlap: true,
+      x: 4,
+      y: 40.5,
+      align: "left",
+      verticalAlign: "top",
+      width: 92,
+    });
+  });
+});
+
+function labelData(series: SeriesOption[], name: string) {
+  return (
+    findByName(series, name)[0] as {
+      data: { name: string; value: [number, number] }[];
+    }
+  ).data;
+}

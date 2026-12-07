@@ -1,4 +1,4 @@
-import type { SeriesOption } from "echarts";
+import type { LabelLayoutOptionCallback, SeriesOption } from "echarts";
 import { colors } from "src/lib/constants";
 import { strokeColorFor } from "@epanet-js/map";
 import { traceDuration } from "src/infra/with-instrumentation";
@@ -12,6 +12,7 @@ const SELECTION_COLOR = colors.fuchsia500;
 const SELECTION_STROKE_COLOR = strokeColorFor(SELECTION_COLOR);
 
 const PIPE_SLD_HALF_HEIGHT = 1.5;
+const LABEL_VIEWPORT_PADDING = 4;
 
 const EMPTY_SELECTION: ReadonlySet<number> = new Set();
 
@@ -29,6 +30,9 @@ export type BuildSldSeriesParams = {
   sldIcons: SldIcons;
   selectedIds?: ReadonlySet<number>;
   visibility?: SldVisibility;
+  translate?: (key: string) => string;
+  labelColor?: string;
+  labelViewportWidth?: number;
 };
 
 export function buildSldSeries({
@@ -40,9 +44,39 @@ export function buildSldSeries({
   sldIcons,
   selectedIds = EMPTY_SELECTION,
   visibility = DEFAULT_VISIBILITY,
+  translate = defaultTypeLabel,
+  labelColor = "#374151",
+  labelViewportWidth,
 }: BuildSldSeriesParams): SeriesOption[] {
   return traceDuration("DEBUG PROFILE_CHART:sldSeries", () => {
     if (links.length === 0) return [];
+    const typeLabels = {
+      junction: translate("junction"),
+      tank: translate("tank"),
+      reservoir: translate("reservoir"),
+      pipe: translate("pipe"),
+      pump: translate("pump"),
+      valve: translate("valve"),
+    };
+    const nodeLabels = points
+      .filter(
+        (point) => point.nodeType !== "junction" || visibility.showJunctions,
+      )
+      .map((point) => ({
+        name: `${typeLabels[point.nodeType]} ${point.label}`,
+        value: [point.cumulativeLength, sldY] as [number, number],
+      }));
+    const linkLabels = links
+      .filter(
+        (link) =>
+          link.type !== "valve" ||
+          link.valveKind === "prv" ||
+          visibility.showOtherValves,
+      )
+      .map((link) => ({
+        name: `${typeLabels[link.type]} ${link.label}`,
+        value: [link.midLength, sldY] as [number, number],
+      }));
     return [
       pipesSld(links, pipeColor, sldY, selectedIds),
       ...pumpValvesSld(links, sldY),
@@ -55,8 +89,92 @@ export function buildSldSeries({
       prvValvesSld(links, sldIcons, sldY),
       reservoirsSld(points, sldIcons, sldY, selectedIds),
       tanksSld(points, sldIcons, sldY, selectedIds),
+      labelsSld(
+        "sldNodeLabels",
+        nodeLabels,
+        "bottom",
+        labelColor,
+        labelViewportWidth,
+      ),
+      labelsSld(
+        "sldLinkLabels",
+        linkLabels,
+        "top",
+        labelColor,
+        labelViewportWidth,
+      ),
     ].filter(notNull);
   });
+}
+
+export function layoutSldLabel(
+  labelRect: { x: number; y: number; width: number },
+  viewportWidth?: number,
+): ReturnType<LabelLayoutOptionCallback> {
+  const width = viewportWidth ?? Infinity;
+  const availableWidth = Math.max(0, width - LABEL_VIEWPORT_PADDING * 2);
+  if (labelRect.width > availableWidth) {
+    return {
+      hideOverlap: true,
+      x: LABEL_VIEWPORT_PADDING,
+      y: labelRect.y,
+      align: "left",
+      verticalAlign: "top",
+      width: availableWidth,
+    };
+  }
+  const left = Math.max(
+    LABEL_VIEWPORT_PADDING,
+    Math.min(labelRect.x, width - LABEL_VIEWPORT_PADDING - labelRect.width),
+  );
+  return {
+    hideOverlap: true,
+    x: left,
+    y: labelRect.y,
+    align: "left",
+    verticalAlign: "top",
+  };
+}
+
+function labelsSld(
+  name: string,
+  data: { name: string; value: [number, number] }[],
+  position: "top" | "bottom",
+  color: string,
+  viewportWidth?: number,
+): SeriesOption | null {
+  if (data.length === 0) return null;
+  return {
+    type: "scatter",
+    name,
+    xAxisIndex: 1,
+    yAxisIndex: 1,
+    data,
+    symbolSize: 1,
+    itemStyle: { opacity: 0 },
+    label: {
+      show: true,
+      formatter: "{b}",
+      position,
+      distance: 8,
+      fontSize: 11,
+      color,
+      opacity: 1,
+      width: 150,
+      overflow: "truncate",
+    },
+    labelLayout: ({ labelRect }) => layoutSldLabel(labelRect, viewportWidth),
+    clip: true,
+    silent: true,
+    emphasis: { disabled: true },
+    tooltip: { show: false },
+    zlevel: 1,
+    z: 14,
+  };
+}
+
+function defaultTypeLabel(key: string): string {
+  return key.charAt(0).toUpperCase() + key.slice(1);
 }
 
 function pipesSld(

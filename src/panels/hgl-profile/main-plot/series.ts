@@ -2,49 +2,58 @@ import type { SeriesOption } from "echarts";
 import { traceDuration } from "src/infra/with-instrumentation";
 import { HglBandSegment, ProfilePoint } from "../chart-data";
 
-const HGL_COLOR = "#2563eb";
-const TERRAIN_COLOR = "#c8a96e";
-const ELEVATION_DROPS_COLOR = "#ada9a0";
-const NODE_BORDER_COLOR = "#98abeb";
+export const ELEVATION_COLOR = "#22c55e";
+export const HGL_COLOR = "#f59e0b";
+export const PRESSURE_COLOR = "#38bdf8";
+const NODE_BORDER_COLOR = "#15803d";
 
 export type BuildMainPlotSeriesParams = {
   points: ProfilePoint[];
-  elevationData: [number, number][];
+  elevationData: [number, number | null][];
   hglData: [number, number | null][];
-  terrainData: [number, number | null][] | null;
   hglBandSegments: HglBandSegment[][] | null;
   hglDropsData: ([number, number] | null)[];
+  pressureData?: ([number, number | null] | null)[];
   hasSimulation: boolean;
   yAxisMin: number;
-  linkColor: string;
-  nodeColor: string;
+  showElevation?: boolean;
+  showHgl?: boolean;
+  showPressure?: boolean;
   elevationLabel: string;
   hglLabel: string;
+  pressureLabel?: string;
 };
 
 export function buildMainPlotSeries({
   points,
   elevationData,
   hglData,
-  terrainData,
   hglBandSegments,
   hglDropsData,
+  pressureData = [],
   hasSimulation,
   yAxisMin,
-  linkColor,
-  nodeColor,
+  showElevation = true,
+  showHgl = true,
+  showPressure = false,
   elevationLabel,
   hglLabel,
+  pressureLabel = "Pressure",
 }: BuildMainPlotSeriesParams): SeriesOption[] {
   return traceDuration("DEBUG PROFILE_CHART:mainPlotSeries", () => {
-    const elevDropsData = buildElevDropsData(points, yAxisMin);
+    const hasHgl = showHgl && hasSimulation;
     return [
-      terrainAreaPlot(terrainData),
-      hglBandPlot(hglBandSegments),
-      elevationDropsPlot(elevDropsData),
-      elevationLinePlot(elevationData, linkColor, nodeColor, elevationLabel),
-      hasSimulation ? hglDropsPlot(hglDropsData) : null,
-      hasSimulation ? hglLinePlot(hglData, hglLabel) : null,
+      hasHgl ? hglBandPlot(hglBandSegments) : null,
+      showElevation
+        ? elevationDropsPlot(buildElevDropsData(points, yAxisMin))
+        : null,
+      showElevation ? elevationLinePlot(elevationData, elevationLabel) : null,
+      showElevation ? elevationNodesPlot(points) : null,
+      hasHgl ? hglDropsPlot(hglDropsData) : null,
+      hasHgl ? hglLinePlot(hglData, hglLabel) : null,
+      showPressure && hasSimulation
+        ? pressureLinePlot(pressureData, pressureLabel)
+        : null,
     ].filter(notNull);
   });
 }
@@ -55,29 +64,12 @@ function buildElevDropsData(
 ): ([number, number] | null)[] {
   const result: ([number, number] | null)[] = [];
   points.forEach((p) => {
+    if (p.elevation === null) return;
     result.push([p.cumulativeLength, p.elevation]);
     result.push([p.cumulativeLength, yAxisMin]);
     result.push(null);
   });
   return result;
-}
-
-function terrainAreaPlot(
-  terrainData: [number, number | null][] | null,
-): SeriesOption | null {
-  if (!terrainData) return null;
-  return {
-    type: "line" as const,
-    name: "terrain",
-    data: terrainData,
-    lineStyle: { opacity: 0, width: 0 },
-    itemStyle: { opacity: 0 },
-    areaStyle: { color: TERRAIN_COLOR, opacity: 0.22 },
-    symbol: "none",
-    smooth: false,
-    silent: true,
-    tooltip: { show: false },
-  };
 }
 
 function hglBandPlot(
@@ -124,7 +116,7 @@ function elevationDropsPlot(
     type: "line" as const,
     name: "elevDrops",
     data: elevDropsData,
-    lineStyle: { color: ELEVATION_DROPS_COLOR, width: 1 },
+    lineStyle: { color: ELEVATION_COLOR, width: 1, opacity: 0.35 },
     itemStyle: { opacity: 0 },
     symbol: "none",
     connectNulls: false,
@@ -134,24 +126,38 @@ function elevationDropsPlot(
 }
 
 function elevationLinePlot(
-  elevationData: [number, number][],
-  lineColor: string,
-  nodeColor: string,
+  elevationData: [number, number | null][],
   label: string,
 ): SeriesOption {
   return {
     type: "line" as const,
     name: label,
     data: elevationData,
-    lineStyle: { color: lineColor, width: 1.75 },
+    lineStyle: { color: ELEVATION_COLOR, width: 1.75, type: "solid" },
+    areaStyle: { color: ELEVATION_COLOR, opacity: 0.18 },
+    symbol: "none",
+    smooth: false,
+    connectNulls: false,
+  };
+}
+
+function elevationNodesPlot(points: ProfilePoint[]): SeriesOption {
+  return {
+    type: "scatter",
+    name: "elevationNodes",
+    data: points
+      .filter((point) => point.elevation !== null)
+      .map((point) => [point.cumulativeLength, point.elevation]),
+    symbol: "circle",
+    symbolSize: 5,
     itemStyle: {
-      color: nodeColor,
+      color: ELEVATION_COLOR,
       borderColor: NODE_BORDER_COLOR,
       borderWidth: 0.75,
     },
-    symbol: "circle",
-    symbolSize: 5,
-    smooth: false,
+    z: 3,
+    silent: true,
+    tooltip: { show: false },
   };
 }
 
@@ -177,7 +183,7 @@ function hglLinePlot(
     type: "line" as const,
     name: label,
     data: hglData,
-    lineStyle: { color: HGL_COLOR, width: 2 },
+    lineStyle: { color: HGL_COLOR, width: 2, type: "dotted" },
     itemStyle: { color: HGL_COLOR },
     symbol: "circle",
     symbolSize: 0,
@@ -187,4 +193,23 @@ function hglLinePlot(
 
 function notNull<T>(value: T | null): value is T {
   return value !== null;
+}
+
+function pressureLinePlot(
+  pressureData: ([number, number | null] | null)[],
+  label: string,
+): SeriesOption {
+  return {
+    type: "line",
+    name: label,
+    xAxisIndex: 0,
+    yAxisIndex: 2,
+    data: pressureData,
+    lineStyle: { color: PRESSURE_COLOR, width: 2, type: "dashed" },
+    itemStyle: { color: PRESSURE_COLOR },
+    symbol: "circle",
+    symbolSize: 4,
+    smooth: false,
+    connectNulls: false,
+  };
 }

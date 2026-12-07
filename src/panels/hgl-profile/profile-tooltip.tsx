@@ -1,33 +1,49 @@
 "use client";
 import { useLayoutEffect, useRef, type RefObject } from "react";
 import { localizeDecimal } from "@epanet-js/i18n";
+import type { Unit } from "@epanet-js/quantity";
 import { VisibleTooltipContent } from "./tooltip-data";
 import { ChartCursorState } from "./use-chart-cursor";
+import { ELEVATION_COLOR, HGL_COLOR, PRESSURE_COLOR } from "./main-plot/series";
+import { convertProfilePressure } from "./display-options";
 
-const HGL_COLOR = "#2563eb";
 const CURSOR_OFFSET = 12;
 const EDGE_PADDING = 4;
 
 interface ProfileTooltipProps {
   state: ChartCursorState;
   containerRef: RefObject<HTMLDivElement | null>;
-  elevColor: string;
   translate: (key: string) => string;
   elevationUnitLabel: string;
   pressureUnitLabel: string;
+  pressureSourceUnit: Unit;
+  pressureDisplayUnit: Unit;
+  showElevation?: boolean;
+  showHgl?: boolean;
+  showPressure?: boolean;
+  lengthUnitLabel: string;
   elevationDecimals: number;
   pressureDecimals: number;
+  lengthDecimals: number;
+  isUnprojected: boolean;
 }
 
 export function ProfileTooltip({
   state,
   containerRef,
-  elevColor,
   translate,
   elevationUnitLabel,
   pressureUnitLabel,
+  pressureSourceUnit,
+  pressureDisplayUnit,
+  showElevation = true,
+  showHgl = true,
+  showPressure = true,
+  lengthUnitLabel,
   elevationDecimals,
   pressureDecimals,
+  lengthDecimals,
+  isUnprojected,
 }: ProfileTooltipProps) {
   const tooltipRef = useRef<HTMLDivElement | null>(null);
 
@@ -63,32 +79,37 @@ export function ProfileTooltip({
   return (
     <div
       ref={tooltipRef}
+      role="tooltip"
+      className="bg-popover text-default border shadow-md"
       style={{
         position: "absolute",
         left: 0,
         top: 0,
         visibility: "hidden",
         pointerEvents: "none",
-        background: "white",
-        border: "1px solid #e5e7eb",
         borderRadius: 4,
         padding: "6px 8px",
         fontSize: 12,
         lineHeight: 1.5,
-        color: "#111827",
-        boxShadow: "0 2px 8px rgba(0,0,0,0.12)",
         zIndex: 1000,
         whiteSpace: "nowrap",
       }}
     >
       <TooltipBody
         content={state.content}
-        elevColor={elevColor}
         translate={translate}
         elevationUnitLabel={elevationUnitLabel}
         pressureUnitLabel={pressureUnitLabel}
+        pressureSourceUnit={pressureSourceUnit}
+        pressureDisplayUnit={pressureDisplayUnit}
+        showElevation={showElevation}
+        showHgl={showHgl}
+        showPressure={showPressure}
+        lengthUnitLabel={lengthUnitLabel}
         elevationDecimals={elevationDecimals}
         pressureDecimals={pressureDecimals}
+        lengthDecimals={lengthDecimals}
+        isUnprojected={isUnprojected}
       />
     </div>
   );
@@ -96,71 +117,82 @@ export function ProfileTooltip({
 
 function TooltipBody({
   content,
-  elevColor,
   translate,
   elevationUnitLabel,
   pressureUnitLabel,
+  pressureSourceUnit,
+  pressureDisplayUnit,
+  showElevation,
+  showHgl,
+  showPressure,
+  lengthUnitLabel,
   elevationDecimals,
   pressureDecimals,
+  lengthDecimals,
+  isUnprojected,
 }: {
   content: VisibleTooltipContent;
-  elevColor: string;
   translate: (key: string) => string;
   elevationUnitLabel: string;
   pressureUnitLabel: string;
+  pressureSourceUnit: Unit;
+  pressureDisplayUnit: Unit;
+  showElevation: boolean;
+  showHgl: boolean;
+  showPressure: boolean;
+  lengthUnitLabel: string;
   elevationDecimals: number;
   pressureDecimals: number;
+  lengthDecimals: number;
+  isUnprojected: boolean;
 }) {
-  if (content.kind === "node") {
-    return (
-      <>
-        <strong>{content.label}</strong>
-        <Row
-          color={elevColor}
-          label={translate("hglProfile.elevation")}
-          value={content.elevation}
-          unit={elevationUnitLabel}
-          decimals={elevationDecimals}
-        />
-        {content.hgl !== null && (
-          <Row
-            color={HGL_COLOR}
-            label={translate("hglProfile.hgl")}
-            value={content.hgl}
-            unit={elevationUnitLabel}
-            decimals={elevationDecimals}
-          />
-        )}
-        {content.pressure !== null && (
-          <Row
-            label={translate("pressure")}
-            value={content.pressure}
-            unit={pressureUnitLabel}
-            decimals={pressureDecimals}
-          />
-        )}
-      </>
-    );
-  }
-
+  const pressure = convertProfilePressure(
+    content.pressure,
+    pressureSourceUnit,
+    pressureDisplayUnit,
+  );
   return (
     <>
-      <strong>{content.linkLabel ?? translate("hglProfile.estimated")}</strong>
-      {content.linkLabel !== null && (
+      <strong>
+        {content.kind === "node"
+          ? content.label
+          : (content.linkLabel ?? translate("hglProfile.estimated"))}
+      </strong>
+      {content.kind === "estimated" && content.linkLabel !== null && (
         <em style={{ opacity: 0.7, fontStyle: "italic", marginLeft: 4 }}>
           ({translate("hglProfile.estimated")})
         </em>
       )}
-      {content.elevation !== null && (
+      <Row
+        label={translate("hglProfile.distance")}
+        value={content.cumulativeLength}
+        unit={lengthUnitLabel}
+        decimals={lengthDecimals}
+      />
+      {content.coordinates && (
+        <>
+          <Row
+            label={isUnprojected ? "X" : translate("hglProfile.xCoordinate")}
+            value={content.coordinates[0]}
+            decimals={6}
+          />
+          <Row
+            label={isUnprojected ? "Y" : translate("hglProfile.yCoordinate")}
+            value={content.coordinates[1]}
+            decimals={6}
+          />
+        </>
+      )}
+      {showElevation && (
         <Row
-          color={elevColor}
+          color={ELEVATION_COLOR}
           label={translate("hglProfile.elevation")}
           value={content.elevation}
           unit={elevationUnitLabel}
           decimals={elevationDecimals}
         />
       )}
-      {content.hgl !== null && (
+      {showHgl && content.hgl !== null && (
         <Row
           color={HGL_COLOR}
           label={translate("hglProfile.hgl")}
@@ -169,10 +201,11 @@ function TooltipBody({
           decimals={elevationDecimals}
         />
       )}
-      {content.pressure !== null && (
+      {showPressure && content.pressure !== null && (
         <Row
+          color={PRESSURE_COLOR}
           label={translate("pressure")}
-          value={content.pressure}
+          value={pressure}
           unit={pressureUnitLabel}
           decimals={pressureDecimals}
         />
@@ -190,16 +223,16 @@ function Row({
 }: {
   color?: string;
   label: string;
-  value: number;
+  value: number | null;
   unit?: string;
   decimals: number;
 }) {
-  const formatted = localizeDecimal(value, { decimals });
+  const formatted = value === null ? "—" : localizeDecimal(value, { decimals });
   return (
     <div>
       <Dot color={color} />
       {label}: {formatted}
-      {unit ? ` ${unit}` : ""}
+      {unit && value !== null ? ` ${unit}` : ""}
     </div>
   );
 }

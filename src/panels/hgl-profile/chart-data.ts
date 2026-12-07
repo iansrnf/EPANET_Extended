@@ -1,6 +1,7 @@
-import { useEffect, useMemo } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import { useAtomValue, useSetAtom } from "jotai";
-import { useElevations } from "src/hooks/use-elevations";
+import { fetchMapboxElevations } from "src/lib/elevations/mapbox-elevations";
+import { offlineAtom } from "src/state/offline";
 import {
   hglProfileAtom,
   profilePathAtom,
@@ -17,12 +18,13 @@ import {
 } from "src/state/derived-branch-state";
 import { projectSettingsAtom } from "src/state/project-settings";
 import { getDecimals, ProjectSettings } from "@epanet-js/project-settings";
-import { AssetId, AssetsMap } from "src/hydraulic-model";
+import { AssetId, AssetsMap, NodeAsset } from "src/hydraulic-model";
 import { ResultsReader } from "@epanet-js/simulation";
 import { Highlight } from "src/state/highlights";
 import { traceDuration } from "src/infra/with-instrumentation";
 import { isDebugOn } from "src/infra/debug-mode";
 import { Unit } from "@epanet-js/quantity";
+import { interpolateTerrain } from "./tooltip-data";
 import {
   buildPathSegments,
   PathSegment,
@@ -53,7 +55,7 @@ export type HglProfileData = {
   pathSegments: PathSegment[];
   pathHighlights: Highlight[];
   terrainSamples: TerrainSample[];
-  elevationData: [number, number][];
+  elevationData: [number, number | null][];
   hglData: [number, number | null][];
   nodePositions: number[];
   totalLength: number;
@@ -101,9 +103,20 @@ export function useHglProfileData(): HglProfileData {
     [path, model.assets],
   );
 
-  const points = useMemo(
+  const modelPoints = useMemo(
     () => (path ? computeProfilePoints(path, model.assets, results) : []),
     [path, model.assets, results],
+  );
+
+  const terrain = hglProfile?.terrain ?? null;
+
+  const points = useMemo(
+    () =>
+      modelPoints.map((point) => ({
+        ...point,
+        elevation: interpolateTerrain(point.cumulativeLength, terrain),
+      })),
+    [modelPoints, terrain],
   );
 
   const links = useMemo(
@@ -121,11 +134,9 @@ export function useHglProfileData(): HglProfileData {
     [path],
   );
 
-  const elevationData = useMemo(
-    () =>
-      points.map<[number, number]>((p) => [p.cumulativeLength, p.elevation]),
-    [points],
-  );
+  const terrainData = useMemo(() => buildTerrainData(terrain), [terrain]);
+
+  const elevationData = useMemo(() => terrainData ?? [], [terrainData]);
 
   const hglData = useMemo(
     () =>
@@ -161,12 +172,7 @@ export function useHglProfileData(): HglProfileData {
     [points, hglRanges],
   );
 
-  const terrainData = useMemo(
-    () => (hglProfile ? buildTerrainData(hglProfile.terrain) : null),
-    [hglProfile],
-  );
-
-  useFetchTerrainOnce({
+  useFetchTerrain({
     hglProfile,
     terrainSamples,
     setHglProfile,
@@ -244,7 +250,7 @@ function buildHglDropsData(
   if (!hasSimulation) return [];
   const result: ([number, number] | null)[] = [];
   for (const p of points) {
-    if (p.head !== null) {
+    if (p.head !== null && p.elevation !== null) {
       result.push([p.cumulativeLength, p.head]);
       result.push([p.cumulativeLength, p.elevation]);
       result.push(null);
@@ -304,7 +310,7 @@ function computeProfilePoints(
       const node = assets.get(nodeId);
       if (!node || node.isLink) continue;
 
-      const elevation = (node as unknown as { elevation: number }).elevation;
+      const elevation = (node as NodeAsset).elevation;
       let head: number | null = null;
       let pressure: number | null = null;
 
@@ -513,7 +519,7 @@ type HglProfileUpdater = (
   updater: (curr: HglProfile | null) => HglProfile | null,
 ) => void;
 
-function useFetchTerrainOnce({
+function useFetchTerrain({
   hglProfile,
   terrainSamples,
   setHglProfile,
@@ -524,25 +530,35 @@ function useFetchTerrainOnce({
   setHglProfile: HglProfileUpdater;
   elevationUnit: Unit;
 }) {
-  const { fetchElevations } = useElevations(elevationUnit);
+  const isOffline = useAtomValue(offlineAtom);
 
   const hglProfileId = hglProfile?.id ?? null;
+  const isUnprojected = hglProfile?.isUnprojected ?? false;
+  const terrainSamplesKey = JSON.stringify(terrainSamples);
+  const terrainSamplesRef = useRef(terrainSamples);
+  terrainSamplesRef.current = terrainSamples;
 
   useEffect(() => {
-    if (!hglProfile) return;
-    if (hglProfile.terrain !== null) return;
-    if (hglProfile.isUnprojected) return;
-    if (terrainSamples.length === 0) return;
+    if (!hglProfileId) return;
 
-    let cancelled = false;
-    const samples = terrainSamples;
-    const capturedId = hglProfile.id;
+    setHglProfile((curr) =>
+      curr && curr.id === hglProfileId && curr.terrain !== null
+        ? { ...curr, terrain: null }
+        : curr,
+    );
+
+    const samples = terrainSamplesRef.current;
+    if (isUnprojected || samples.length === 0) return;
+
+    const controller = new AbortController();
     const start = performance.now();
 
-    void fetchElevations(
+    void fetchMapboxElevations(
       samples.map((s) => ({ lng: s.coordinates[0], lat: s.coordinates[1] })),
+      elevationUnit,
+      { offline: isOffline, signal: controller.signal },
     ).then((elevations) => {
-      if (cancelled) return;
+      if (controller.signal.aborted) return;
 
       if (isDebugOn) {
         //eslint-disable-next-line no-console
@@ -558,15 +574,21 @@ function useFetchTerrainOnce({
         elevation,
       }));
       setHglProfile((curr) =>
-        curr && curr.id === capturedId ? { ...curr, terrain } : curr,
+        curr && curr.id === hglProfileId ? { ...curr, terrain } : curr,
       );
     });
 
     return () => {
-      cancelled = true;
+      controller.abort();
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [hglProfileId]);
+  }, [
+    hglProfileId,
+    isUnprojected,
+    terrainSamplesKey,
+    elevationUnit,
+    isOffline,
+    setHglProfile,
+  ]);
 }
 
 function clamp(value: number, min: number, max: number): number {

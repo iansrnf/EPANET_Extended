@@ -1,6 +1,10 @@
-import type { ProfileLink, ProfilePoint } from "./chart-data";
-import { interpolateElevation, interpolateHgl } from "./tooltip-data";
+import type { ProfileLink, ProfilePoint, TerrainPoint } from "./chart-data";
+import { interpolateTerrain, interpolateHgl } from "./tooltip-data";
 import type { SldVisibility } from "./sld/visibility";
+import {
+  interpolatePressureProfile,
+  type PressurePlotData,
+} from "./main-plot/pressure-profile";
 
 export const SNAP_PIXEL_THRESHOLD = 10;
 
@@ -20,22 +24,46 @@ export function isNearMainPlotLine(
   cursorX: number,
   py: number,
   points: ProfilePoint[],
+  terrain: TerrainPoint[] | null,
   threshold: number = SNAP_PIXEL_THRESHOLD,
+  visibility: {
+    showElevation?: boolean;
+    showHgl?: boolean;
+    showPressure?: boolean;
+    pressureData?: PressurePlotData;
+  } = {},
 ): boolean {
   /* eslint-disable @typescript-eslint/no-unsafe-call,
      @typescript-eslint/no-unsafe-member-access,
      @typescript-eslint/no-unsafe-assignment */
-  const elevation = interpolateElevation(cursorX, points);
+  const elevation =
+    (visibility.showElevation ?? true)
+      ? interpolateTerrain(cursorX, terrain)
+      : null;
   if (elevation !== null) {
     const elevPy = chart.convertToPixel({ yAxisIndex: 0 }, elevation);
     if (typeof elevPy === "number" && Math.abs(py - elevPy) <= threshold) {
       return true;
     }
   }
-  const hgl = interpolateHgl(cursorX, points);
+  const hgl =
+    (visibility.showHgl ?? true) ? interpolateHgl(cursorX, points) : null;
   if (hgl !== null) {
     const hglPy = chart.convertToPixel({ yAxisIndex: 0 }, hgl);
     if (typeof hglPy === "number" && Math.abs(py - hglPy) <= threshold) {
+      return true;
+    }
+  }
+  const pressure =
+    visibility.showPressure && visibility.pressureData
+      ? interpolatePressureProfile(cursorX, visibility.pressureData)
+      : null;
+  if (pressure !== null) {
+    const pressurePy = chart.convertToPixel({ yAxisIndex: 2 }, pressure);
+    if (
+      typeof pressurePy === "number" &&
+      Math.abs(py - pressurePy) <= threshold
+    ) {
       return true;
     }
   }

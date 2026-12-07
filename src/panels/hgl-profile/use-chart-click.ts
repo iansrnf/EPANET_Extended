@@ -7,17 +7,25 @@ import { Mode, modeAtom } from "src/state/mode";
 import { ephemeralStateAtom } from "src/state/drawing";
 import { USelection, type Sel } from "src/selection";
 import { useUserTracking } from "src/infra/user-tracking";
-import { ProfileLink, ProfilePoint } from "./chart-data";
+import { ProfileLink, ProfilePoint, TerrainPoint } from "./chart-data";
 import { findLinkAt } from "./tooltip-data";
 import { isNearMainPlotLine, pickSldSnap } from "./snap";
 import type { SldVisibility } from "./sld/visibility";
+import type { PressurePlotData } from "./main-plot/pressure-profile";
+
+const EMPTY_PRESSURE_DATA: PressurePlotData = [];
 
 interface UseChartClickParams {
   containerRef: RefObject<HTMLDivElement | null>;
   chartRef: RefObject<any>;
   points: ProfilePoint[];
   links: ProfileLink[];
+  terrain: TerrainPoint[] | null;
   sldVisibility: SldVisibility;
+  showElevation?: boolean;
+  showHgl?: boolean;
+  showPressure?: boolean;
+  pressureData?: PressurePlotData;
 }
 
 const DRAG_THRESHOLD_PX = 4;
@@ -27,7 +35,12 @@ export function useChartClick({
   chartRef,
   points,
   links,
+  terrain,
   sldVisibility,
+  showElevation = true,
+  showHgl = true,
+  showPressure = false,
+  pressureData = EMPTY_PRESSURE_DATA,
 }: UseChartClickParams): void {
   const selection = useAtomValue(selectionAtom);
   const setSelection = useSetAtom(selectionAtom);
@@ -40,6 +53,7 @@ export function useChartClick({
   const depsRef = useRef({
     points,
     links,
+    terrain,
     selection,
     setSelection,
     activateAssetPanel,
@@ -47,11 +61,16 @@ export function useChartClick({
     setMode,
     setEphemeralState,
     sldVisibility,
+    showElevation,
+    showHgl,
+    showPressure,
+    pressureData,
     userTracking,
   });
   depsRef.current = {
     points,
     links,
+    terrain,
     selection,
     setSelection,
     activateAssetPanel,
@@ -59,6 +78,10 @@ export function useChartClick({
     setMode,
     setEphemeralState,
     sldVisibility,
+    showElevation,
+    showHgl,
+    showPressure,
+    pressureData,
     userTracking,
   };
 
@@ -153,7 +176,21 @@ export function useChartClick({
 
       const isOverSelectable =
         (inSldGrid && link !== null) ||
-        (inMainGrid && isNearMainPlotLine(chart, cursorX, py, deps.points));
+        (inMainGrid &&
+          isNearMainPlotLine(
+            chart,
+            cursorX,
+            py,
+            deps.points,
+            deps.terrain,
+            undefined,
+            {
+              showElevation: deps.showElevation,
+              showHgl: deps.showHgl,
+              showPressure: deps.showPressure,
+              pressureData: deps.pressureData,
+            },
+          ));
       if (!isOverSelectable) return;
 
       deps.userTracking.capture({

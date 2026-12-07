@@ -1,11 +1,14 @@
 import { ProfileLink, ProfilePoint, TerrainPoint } from "./chart-data";
+import { coordinatesAtLength, PathSegment } from "./path-position";
 import type { SldSnap } from "./snap";
 
 export type TooltipContent =
   | {
       kind: "node";
       label: string;
-      elevation: number;
+      elevation: number | null;
+      cumulativeLength: number;
+      coordinates: [number, number] | null;
       hgl: number | null;
       pressure: number | null;
     }
@@ -13,6 +16,8 @@ export type TooltipContent =
       kind: "estimated";
       linkLabel: string | null;
       elevation: number | null;
+      cumulativeLength: number;
+      coordinates: [number, number] | null;
       hgl: number | null;
       pressure: number | null;
     }
@@ -27,13 +32,17 @@ export function getTooltipContent(
   links: ProfileLink[],
   terrain: TerrainPoint[] | null,
   allowEstimates: boolean,
+  pathSegments: PathSegment[] = [],
 ): TooltipContent {
   if (snap?.kind === "node") {
     const nearest = points[snap.index];
+    const elevation = interpolateTerrain(nearest.cumulativeLength, terrain);
     return {
       kind: "node",
       label: nearest.label,
-      elevation: nearest.elevation,
+      elevation,
+      cumulativeLength: nearest.cumulativeLength,
+      coordinates: nearest.coordinates,
       hgl: nearest.head,
       pressure: nearest.pressure,
     };
@@ -64,6 +73,8 @@ export function getTooltipContent(
     kind: "estimated",
     linkLabel: link?.label ?? null,
     elevation,
+    cumulativeLength: sampleX,
+    coordinates: coordinatesAtLength(pathSegments, sampleX),
     hgl,
     pressure,
   };
@@ -92,6 +103,8 @@ export function interpolateTerrain(
     const a = terrain[i];
     const b = terrain[i + 1];
     if (x >= a.cumulativeLength && x <= b.cumulativeLength) {
+      if (x === a.cumulativeLength) return a.elevation;
+      if (x === b.cumulativeLength) return b.elevation;
       if (a.elevation === null || b.elevation === null) return null;
       const span = b.cumulativeLength - a.cumulativeLength;
       if (span <= 0) return a.elevation;
@@ -115,23 +128,6 @@ export function interpolateHgl(
       if (span <= 0) return a.head;
       const t = (x - a.cumulativeLength) / span;
       return a.head + (b.head - a.head) * t;
-    }
-  }
-  return null;
-}
-
-export function interpolateElevation(
-  x: number,
-  points: ProfilePoint[],
-): number | null {
-  for (let i = 0; i < points.length - 1; i++) {
-    const a = points[i];
-    const b = points[i + 1];
-    if (x >= a.cumulativeLength && x <= b.cumulativeLength) {
-      const span = b.cumulativeLength - a.cumulativeLength;
-      if (span <= 0) return a.elevation;
-      const t = (x - a.cumulativeLength) / span;
-      return a.elevation + (b.elevation - a.elevation) * t;
     }
   }
   return null;

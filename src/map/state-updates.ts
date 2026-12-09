@@ -65,10 +65,12 @@ import { USelection } from "src/selection";
 import { SymbologySpec } from "src/state/map-symbology";
 import type { ZoneSymbology, NodeSizeConfig } from "src/map/symbology";
 import { buildZoneColorExpression } from "src/map/layers/zones";
-import { mapPitchRequestAtom } from "src/state/map-view";
+import { mapCameraDraggingAtom, mapPitchRequestAtom } from "src/state/map-view";
 import { updateTerrain } from "./terrain";
 import { updateMapCameraGestures } from "./map-3d-gestures";
 import { createRasterTileRequestTransform } from "src/lib/map-raster-resolution";
+import { TemporarySourceVisibility } from "./temporary-source-visibility";
+import { CustomerPointTerrain } from "./overlays/customer-point-terrain";
 
 import { useTranslate } from "src/hooks/use-translate";
 import { useTranslateUnit } from "src/hooks/use-translate-unit";
@@ -288,6 +290,9 @@ export const useMapStateUpdates = (map: MapEngine | null) => {
   // The icon sprite is static; prepare it once per map and reuse across style
   // rebuilds (the engine no longer prepares icons — the updater passes them in).
   const iconsRef = useRef<IconImage[] | null>(null);
+  const temporarySourceVisibilityRef = useRef<TemporarySourceVisibility | null>(
+    null,
+  );
   const pendingConsolidationFinalizeRef = useRef(false);
   const pendingDeltaCleanupRef = useRef(false);
   const consolidatedSelectionRef = useRef<Set<AssetId>>(new Set());
@@ -310,12 +315,32 @@ export const useMapStateUpdates = (map: MapEngine | null) => {
   );
   const customerPointsOverlayRef = useRef<CustomerPointsOverlay>([]);
   const customerPointHoverOverlayRef = useRef<CustomerPointsOverlay>([]);
+  const customerPointTerrainRef = useRef<CustomerPointTerrain | null>(null);
   const ephemeralDeckLayersRef = useRef<CustomerPointsOverlay>([]);
   const loggersOverlayRef = useRef<LoggersOverlay>([]);
   const loggerFeedbackOverlayRef = useRef<LoggersOverlay>([]);
   const gridRef = useRef<Grid | null>(null);
   const scaleControlRef = useRef<BoundScaleControl | null>(null);
   const flowAnimationRef = useRef<FlowAnimation | null>(null);
+  useEffect(() => {
+    if (!map) return;
+    const updateOverlayPicking = () => {
+      map.setOverlayPickingEnabled(
+        store.get(showGridAtom) || !store.get(mapCameraDraggingAtom),
+      );
+    };
+    const unsubscribeDragging = store.sub(
+      mapCameraDraggingAtom,
+      updateOverlayPicking,
+    );
+    const unsubscribeGrid = store.sub(showGridAtom, updateOverlayPicking);
+    updateOverlayPicking();
+    return () => {
+      unsubscribeDragging();
+      unsubscribeGrid();
+      map.setOverlayPickingEnabled(true);
+    };
+  }, [map, store]);
   useEffect(() => {
     const suspendFlowAnimation = () => {
       if (store.get(flowAnimationSuspendedAtom)) {
@@ -333,6 +358,15 @@ export const useMapStateUpdates = (map: MapEngine | null) => {
     return () => {
       flowAnimationRef.current?.destroy();
       flowAnimationRef.current = null;
+    };
+  }, [map]);
+  useEffect(() => {
+    return () => {
+      const terrain = customerPointTerrainRef.current;
+      if (terrain?.map === map) {
+        terrain.destroy();
+        customerPointTerrainRef.current = null;
+      }
     };
   }, [map]);
   const translate = useTranslate();
@@ -441,7 +475,7 @@ export const useMapStateUpdates = (map: MapEngine | null) => {
       let consolidated = false;
 
       if (hasNewStyles) {
-        const iconSprites = await applyStyles(
+        const appliedStyle = await applyStyles(
           map,
           mapState,
           mapOperations,
@@ -450,7 +484,8 @@ export const useMapStateUpdates = (map: MapEngine | null) => {
           iconsRef.current,
         );
         if (hasMapBeenRemoved()) return;
-        iconsRef.current = iconSprites;
+        iconsRef.current = appliedStyle.icons;
+        temporarySourceVisibilityRef.current = appliedStyle.temporarySources;
       }
 
       if (hasNewImport || hasNewStyles) {
@@ -750,7 +785,15 @@ export const useMapStateUpdates = (map: MapEngine | null) => {
           mapState.movedAssetIds,
           hiddenInMainRef.current,
         );
-        updateEphemeralStateSource(map, mapState.ephemeralState, assets);
+      }
+
+      if (hasNewEphemeralState || hasNewStyles || hasNewImport) {
+        updateEphemeralStateSource(
+          map,
+          mapState.ephemeralState,
+          assets,
+          temporarySourceVisibilityRef.current,
+        );
       }
 
       if (hasNewLoggers || hasNewEditions || hasNewStyles || hasNewImport) {
@@ -832,14 +875,27 @@ export const useMapStateUpdates = (map: MapEngine | null) => {
       const hasAssetHighlights = mapState.highlights.some(
         (h) => h.type === "asset",
       );
-      if (hasNewHighlights || (hasAssetHighlights && hasNewEditions)) {
-        updateHighlightsSource(map, mapState.highlights, assets);
+      if (
+        hasNewHighlights ||
+        hasNewStyles ||
+        hasNewImport ||
+        (hasAssetHighlights && hasNewEditions)
+      ) {
+        updateHighlightsSource(
+          map,
+          mapState.highlights,
+          assets,
+          temporarySourceVisibilityRef.current,
+        );
       }
 
       if (hasNewAssetHover || hasNewStyles || hasNewImport || hasNewEditions) {
-        map.setSource(
+        const features = buildAssetHoverSource(mapState.hoveredAssetId, assets);
+        map.setSource("asset-hover", features);
+        temporarySourceVisibilityRef.current?.setPopulated(
+          map,
           "asset-hover",
-          buildAssetHoverSource(mapState.hoveredAssetId, assets),
+          features.length > 0,
         );
       }
 
@@ -854,6 +910,7 @@ export const useMapStateUpdates = (map: MapEngine | null) => {
 
       if (
         hasNewStyles ||
+        changes.hasNewTerrain ||
         hasNewCustomerPointsSymbology ||
         hasNewZoom ||
         hasNewCustomerPointsSelection ||
@@ -875,7 +932,7 @@ export const useMapStateUpdates = (map: MapEngine | null) => {
         const isCustomerPointsVisible =
           mapState.symbology.customerPoints.visible;
 
-        const combinedOverlay = [
+        const customerLayers = [
           ...(shouldHideCustomerPointsOverlay || !isCustomerPointsVisible
             ? []
             : customerPointsOverlayRef.current),
@@ -883,6 +940,16 @@ export const useMapStateUpdates = (map: MapEngine | null) => {
           ...(shouldHideCustomerPointsOverlay || !isCustomerPointsVisible
             ? []
             : customerPointHoverOverlayRef.current),
+        ];
+        if (customerPointTerrainRef.current?.map !== map) {
+          customerPointTerrainRef.current?.destroy();
+          customerPointTerrainRef.current = new CustomerPointTerrain(map);
+        }
+        const combinedOverlay = [
+          ...customerPointTerrainRef.current.updateLayers(
+            customerLayers,
+            mapState.terrainEnabled,
+          ),
           ...loggersOverlayRef.current,
           ...loggerFeedbackOverlayRef.current,
         ];
@@ -1069,8 +1136,12 @@ const applyStyles = withDebugInstrumentation(
     translate: (key: string) => string,
     gisData: Map<string, import("geojson").FeatureCollection>,
     icons: IconImage[] | null,
-  ): Promise<IconImage[]> => {
+  ): Promise<{
+    icons: IconImage[];
+    temporarySources: TemporarySourceVisibility;
+  }> => {
     const baseStyle = await buildStyle(mapState, translate, gisData);
+    const temporarySources = new TemporarySourceVisibility(baseStyle.layers);
     await mapOperations.prepare?.();
 
     map.setTransformRequest(createRasterTileRequestTransform(baseStyle));
@@ -1081,7 +1152,7 @@ const applyStyles = withDebugInstrumentation(
     map.addIcons(iconSprites);
     map.resumeOverlayStyleReactions();
     toggleAnalysisLayers(map, mapState.symbology);
-    return iconSprites;
+    return { icons: iconSprites, temporarySources };
   },
   { name: "MAP_STATE:APPLY_STYLES", maxDurationMs: 1000 },
 );
@@ -1269,9 +1340,11 @@ const updateEphemeralStateSource = withDebugInstrumentation(
     map: MapEngine,
     ephemeralState: EphemeralEditingState,
     assets: AssetsMap,
+    temporarySources: TemporarySourceVisibility | null,
   ): void => {
     const features = buildEphemeralStateSource(ephemeralState, assets);
     map.setSource("ephemeral", features);
+    temporarySources?.setPopulated(map, "ephemeral", features.length > 0);
   },
   {
     name: "MAP_STATE:UPDATE_EPHEMERAL_STATE_SOURCE",
@@ -1370,9 +1443,15 @@ const updateZonesSource = (
 };
 
 const updateHighlightsSource = withDebugInstrumentation(
-  (map: MapEngine, highlights: Highlight[], assets: AssetsMap): void => {
+  (
+    map: MapEngine,
+    highlights: Highlight[],
+    assets: AssetsMap,
+    temporarySources: TemporarySourceVisibility | null,
+  ): void => {
     const features = buildHighlightsSource(highlights, assets);
     map.setSource("highlights", features);
+    temporarySources?.setPopulated(map, "highlights", features.length > 0);
   },
   { name: "MAP_STATE:UPDATE_HIGHLIGHTS_SOURCE" },
 );

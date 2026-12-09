@@ -118,6 +118,12 @@ class MapTestEngine {
     getCanvas: vi.fn().mockReturnValue({ style: { cursor: "" } }),
     setStyle: vi.fn(),
     getTerrain: vi.fn(() => this.terrain),
+    queryTerrainElevation: vi.fn(
+      (
+        _point: mapboxgl.LngLatLike,
+        _options?: { exaggerated?: boolean },
+      ): number | null => null,
+    ),
     setTerrain: vi.fn(
       (terrain: { source: string; exaggeration?: number } | null) => {
         this.terrain = terrain;
@@ -215,6 +221,14 @@ class MapTestEngine {
     for (const [name, source] of Object.entries(style.sources)) {
       if (source.type === "geojson") this.sources.set(name, { ...source });
     }
+    for (const layer of style.layers) {
+      this.runtimeLayers.set(
+        layer.id,
+        layer.type === "custom"
+          ? { ...layer }
+          : { ...layer, layout: { ...layer.layout } },
+      );
+    }
     return Promise.resolve();
   });
   addIcons() {
@@ -256,11 +270,18 @@ class MapTestEngine {
   setLayerPaintRule() {}
   setLayerFilter() {}
   setLayerMinZoom() {}
-  showLayers() {}
-  hideLayers() {}
+  showLayers = vi.fn((layerIds: string[]) => {
+    for (const id of layerIds)
+      this.map.setLayoutProperty(id, "visibility", "visible");
+  });
+  hideLayers = vi.fn((layerIds: string[]) => {
+    for (const id of layerIds)
+      this.map.setLayoutProperty(id, "visibility", "none");
+  });
   showFeatures() {}
   hideFeatures() {}
   setOverlay = vi.fn((_layers: unknown[]) => {});
+  setOverlayPickingEnabled = vi.fn((_enabled: boolean) => {});
   pickOverlayObjects = vi.fn().mockReturnValue([]);
   isStyleLoaded(): boolean {
     return this.isAlive();

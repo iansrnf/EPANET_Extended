@@ -43,7 +43,26 @@ vi.mock("src/map/overlays/customer-points", () => ({
 }));
 
 const IDS = { JUNCTION: 1 } as const;
-const STYLE: Style = { version: 8, sources: {}, layers: [] };
+const PROVIDER_LABELS = [
+  ["provider-label", "visible"],
+  ["provider-hidden-label", "none"],
+] as const;
+const STYLE: Style = {
+  version: 8,
+  sources: {
+    provider: {
+      type: "vector",
+      tiles: ["https://example.com/{z}/{x}/{y}.pbf"],
+    },
+  },
+  layers: PROVIDER_LABELS.map(([id, visibility]) => ({
+    id,
+    type: "symbol",
+    source: "provider",
+    "source-layer": "places",
+    layout: { "text-field": ["get", "name"], visibility },
+  })),
+};
 const frames = new Map<number, FrameRequestCallback>();
 let nextFrame = 0;
 
@@ -77,6 +96,9 @@ describe("middle-button camera drag", () => {
       expect(down.originalEvent.defaultPrevented).toBe(true);
       expect(down.preventDefault).toHaveBeenCalled();
       expect(store.get(mapCameraDraggingAtom)).toBe(true);
+      await waitFor(() =>
+        expect(map.setOverlayPickingEnabled).toHaveBeenLastCalledWith(false),
+      );
 
       const move = moveMiddleDrag();
       expect(move.defaultPrevented).toBe(true);
@@ -102,6 +124,9 @@ describe("middle-button camera drag", () => {
         clientY: 130,
       });
       expect(store.get(mapCameraDraggingAtom)).toBe(false);
+      await waitFor(() =>
+        expect(map.setOverlayPickingEnabled).toHaveBeenLastCalledWith(true),
+      );
       map.map.easeTo.mockClear();
       fireEvent.mouseMove(window, {
         buttons: 0,
@@ -116,7 +141,7 @@ describe("middle-button camera drag", () => {
     },
   );
 
-  it.each(["blur", "lost button"] as const)(
+  it.each(["blur", "lost button", "pointer cancel"] as const)(
     "cancels queued movement after %s",
     async (interruption) => {
       const { map, store } = await mountMap(false);
@@ -137,6 +162,7 @@ describe("middle-button camera drag", () => {
       });
 
       startMiddleDrag(map);
+      expect(map.setOverlayPickingEnabled).toHaveBeenLastCalledWith(false);
       moveMiddleDrag();
       paintFrame();
       expect(store.get(mapPitchRequestAtom)).toMatchObject({ bearing: 16 });
@@ -145,6 +171,8 @@ describe("middle-button camera drag", () => {
 
       if (interruption === "blur") {
         fireEvent.blur(window);
+      } else if (interruption === "pointer cancel") {
+        fireEvent.pointerCancel(window);
       } else {
         fireEvent.mouseMove(window, {
           buttons: 0,
@@ -154,6 +182,7 @@ describe("middle-button camera drag", () => {
       }
       expect(store.get(mapCameraDraggingAtom)).toBe(false);
       expect(store.get(mapPitchRequestAtom)).toBeNull();
+      expect(map.setOverlayPickingEnabled).toHaveBeenLastCalledWith(true);
 
       moveMiddleDrag();
       paintFrame();
@@ -165,6 +194,7 @@ describe("middle-button camera drag", () => {
       await waitFor(() => expect(store.get(mapLoadingAtom)).toBe(false));
       expect(map.map.easeTo).not.toHaveBeenCalled();
       expect(map.map.jumpTo).not.toHaveBeenCalled();
+      expect(map.setOverlayPickingEnabled).toHaveBeenLastCalledWith(true);
     },
   );
 
@@ -174,6 +204,7 @@ describe("middle-button camera drag", () => {
       const { map, store } = await mountMap(false);
       const networkData = map.getSource("main-features")?.data;
       const iconData = map.getSource("icons")?.data;
+      map.setOverlayPickingEnabled.mockClear();
       const requests: number[] = [];
       let viewportWrites = 0;
       const unsubscribeRequests = store.sub(mapPitchRequestAtom, () => {
@@ -196,6 +227,10 @@ describe("middle-button camera drag", () => {
         expect(map.map.easeTo).not.toHaveBeenCalled();
         paintFrame();
         await waitFor(() => expect(map.map.easeTo).toHaveBeenCalledTimes(1));
+        const overlayUpdates = map.setOverlay.mock.calls.length;
+        expect(map.setOverlayPickingEnabled.mock.calls).toEqual([[false]]);
+        for (const [id, visibility] of PROVIDER_LABELS)
+          expect(map.map.getLayoutProperty(id, "visibility")).toBe(visibility);
         expect(requests).toHaveLength(1);
         expect(requests[0]).toBeCloseTo(80);
         const camera = map.map.easeTo.mock.calls[0][0] as {
@@ -230,10 +265,17 @@ describe("middle-button camera drag", () => {
           clientY: 0,
         });
         await waitFor(() => expect(map.map.easeTo).toHaveBeenCalledTimes(2));
+        await waitFor(() =>
+          expect(map.setOverlayPickingEnabled.mock.calls).toEqual([
+            [false],
+            [true],
+          ]),
+        );
         expect(requests).toHaveLength(2);
         expect(requests[1]).toBeCloseTo(120);
         expect(viewportWrites).toBe(0);
         expect(store.get(mapCameraDraggingAtom)).toBe(false);
+        expect(map.setOverlay).toHaveBeenCalledTimes(overlayUpdates);
         expect(map.map.easeTo).toHaveBeenLastCalledWith({
           bearing: expect.closeTo(120),
           pitch: 0,
@@ -257,6 +299,15 @@ describe("middle-button camera drag", () => {
         expect(map.getSource("main-features")?.data).toBe(networkData);
         expect(map.getSource("icons")?.data).toBe(iconData);
         expect(map.setStyle).toHaveBeenCalledTimes(1);
+        for (const [id, visibility] of PROVIDER_LABELS)
+          expect(map.map.getLayoutProperty(id, "visibility")).toBe(visibility);
+        expect(
+          map.map.setLayoutProperty.mock.calls.filter(
+            ([id, property]) =>
+              property === "visibility" &&
+              PROVIDER_LABELS.some(([labelId]) => labelId === id),
+          ),
+        ).toEqual([]);
       } finally {
         unsubscribeRequests();
         unsubscribeViewport();
@@ -292,17 +343,56 @@ describe("middle-button camera drag", () => {
     }
   });
 
-  it("discards a queued frame when the window loses focus", async () => {
-    const { map, store } = await mountMap(false);
+  it.each(["blur", "lost button", "pointer cancel"] as const)(
+    "restores picking and discards a queued frame after %s",
+    async (interruption) => {
+      const { map, store } = await mountMap(false);
+      startMiddleDrag(map);
+      await waitFor(() =>
+        expect(map.setOverlayPickingEnabled).toHaveBeenLastCalledWith(false),
+      );
+      moveMiddleDrag();
+      expect(store.get(mapPitchRequestAtom)).toBeNull();
+      if (interruption === "blur") {
+        fireEvent.blur(window);
+      } else if (interruption === "pointer cancel") {
+        fireEvent.pointerCancel(window);
+      } else {
+        moveMiddleDrag({ buttons: 0 });
+      }
+      paintFrame();
+      expect(store.get(mapCameraDraggingAtom)).toBe(false);
+      expect(store.get(mapPitchRequestAtom)).toBeNull();
+      await waitFor(() =>
+        expect(map.setOverlayPickingEnabled).toHaveBeenLastCalledWith(true),
+      );
+      expect(map.map.jumpTo).not.toHaveBeenCalled();
+      expect(map.map.easeTo).not.toHaveBeenCalled();
+    },
+  );
+
+  it("clears a held drag before attaching another map", async () => {
+    const { map, store } = await mountMap(true);
     startMiddleDrag(map);
+    await waitFor(() =>
+      expect(map.setOverlayPickingEnabled).toHaveBeenLastCalledWith(false),
+    );
     moveMiddleDrag();
-    expect(store.get(mapPitchRequestAtom)).toBeNull();
-    fireEvent.blur(window);
+
+    cleanup();
     paintFrame();
+
+    expect(map.isAlive()).toBe(false);
     expect(store.get(mapCameraDraggingAtom)).toBe(false);
     expect(store.get(mapPitchRequestAtom)).toBeNull();
-    expect(map.map.jumpTo).not.toHaveBeenCalled();
     expect(map.map.easeTo).not.toHaveBeenCalled();
+    expect(map.map.jumpTo).not.toHaveBeenCalled();
+
+    const nextMap = await renderMap(store);
+    expect(nextMap).not.toBe(map);
+    await waitFor(() =>
+      expect(nextMap.setOverlayPickingEnabled).toHaveBeenLastCalledWith(true),
+    );
   });
 
   it("prevents middle-button autoscroll without blocking the wheel", async () => {
@@ -331,7 +421,10 @@ const mountMap = async (threeD: boolean) => {
   const hydraulicModel = HydraulicModelBuilder.with()
     .aJunction(IDS.JUNCTION)
     .build();
-  const store = setInitialState({ hydraulicModel });
+  const store = setInitialState({
+    hydraulicModel,
+    layerConfigs: satelliteLayers(),
+  });
   const map = await renderMap(store);
   await waitFor(() => expect(map.setStyle).toHaveBeenCalledTimes(1));
   if (threeD) {
@@ -351,6 +444,9 @@ const mountMap = async (threeD: boolean) => {
   }
   act(() => store.set(selectionAtom, USelection.singleAsset(IDS.JUNCTION)));
   await waitFor(() => expect(store.get(mapLoadingAtom)).toBe(false));
+  await waitFor(() =>
+    expect(map.setOverlayPickingEnabled).toHaveBeenLastCalledWith(true),
+  );
   map.map.easeTo.mockClear();
   return { map, store };
 };

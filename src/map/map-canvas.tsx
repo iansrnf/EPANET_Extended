@@ -272,10 +272,12 @@ export const MapCanvas = memo(function MapCanvas({
     window.addEventListener("mousemove", onMouseMove, true);
     window.addEventListener("mouseup", onMouseUp);
     window.addEventListener("blur", resetGesture);
+    window.addEventListener("pointercancel", resetGesture);
     return () => {
       window.removeEventListener("mousemove", onMouseMove, true);
       window.removeEventListener("mouseup", onMouseUp);
       window.removeEventListener("blur", resetGesture);
+      window.removeEventListener("pointercancel", resetGesture);
       resetGesture();
     };
   }, [forwardContextMenu, orbitMap, store, mapInstance, saveViewport]);

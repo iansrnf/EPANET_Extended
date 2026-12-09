@@ -14,6 +14,7 @@ import { ephemeralStateAtom } from "src/state/drawing";
 import { stagingModelDerivedAtom } from "src/state/derived-branch-state";
 import { Mode, modeAtom } from "src/state/mode";
 import { currentZoomAtom } from "src/state/map";
+import { isMap3DAtom } from "src/state/map-view";
 import { renderMap } from "./__helpers__/map";
 import {
   fireMapClick,
@@ -34,6 +35,60 @@ afterEach(() => {
 });
 
 describe("customer point feedback", () => {
+  it("aligns existing customer overlays to terrain and returns to 2D without rebuilding data", async () => {
+    const { map, store, hydraulicModel } = await mountMap();
+    pickCustomer(map, hydraulicModel.customerPoints.get(IDS.CP1)!);
+    await fireMapClick(map, FIRST);
+    await waitFor(() =>
+      expect(overlayProps(map, "customer-point-hover-ring").data).toHaveLength(
+        1,
+      ),
+    );
+    const customerData = overlayProps(map, "customer-points-layer").data;
+    const connections = overlayProps(
+      map,
+      "customer-connection-lines-layer",
+    ).data;
+    const network = getSourceFeatures(map, "main-features");
+    const point = customerData.find(({ id }) => id === IDS.CP1)!;
+    const originalCoordinates = [...point.coordinates];
+    map.map.queryTerrainElevation.mockReturnValue(42);
+
+    act(() => store.set(isMap3DAtom, true));
+
+    await waitFor(() =>
+      expect(
+        overlayProps(map, "customer-points-layer").getPosition(point),
+      ).toEqual([...originalCoordinates, 42.3]),
+    );
+    expect(overlayProps(map, "customer-points-layer").data).toBe(customerData);
+    expect(overlayProps(map, "customer-connection-lines-layer").data).toBe(
+      connections,
+    );
+    expect(overlayProps(map, "customer-point-hover-ring").data).toEqual([
+      hydraulicModel.customerPoints.get(IDS.CP1),
+    ]);
+    expect(point.coordinates).toEqual(originalCoordinates);
+    expect(hydraulicModel.customerPoints.get(IDS.CP1)?.coordinates).toEqual(
+      originalCoordinates,
+    );
+    expect(getSourceFeatures(map, "main-features")).toBe(network);
+    const queries = map.map.queryTerrainElevation.mock.calls.length;
+
+    act(() => store.set(isMap3DAtom, false));
+
+    await waitFor(() =>
+      expect(
+        overlayProps(map, "customer-points-layer").getPosition(point),
+      ).toEqual(originalCoordinates),
+    );
+    expect(overlayProps(map, "customer-points-layer").data).toBe(customerData);
+    expect(map.map.queryTerrainElevation).toHaveBeenCalledTimes(queries);
+    expect(USelection.singleCustomerPointId(store.get(selectionAtom))).toBe(
+      IDS.CP1,
+    );
+  });
+
   it("hovers one point and preserves selection without rebuilding customer or network geometry", async () => {
     const { map, store, hydraulicModel } = await mountMap();
     const base = overlayProps(map, "customer-points-layer");
@@ -204,6 +259,7 @@ const movePointer = async (
 type Marker = { id: number; coordinates: number[]; isActive: boolean };
 type OverlayProps = {
   data: Marker[];
+  getPosition: (marker: Marker) => number[];
   getFillColor: (marker: Marker) => number[];
   getLineColor: (marker: Marker) => number[];
   getLineWidth: (marker: Marker) => number;

@@ -121,6 +121,7 @@ export class MapEngine {
   handlers: HandlersRef;
   overlay: MapboxOverlay;
   private requestTransform?: mapboxgl.TransformRequestFunction;
+  private overlayPickingCameraKey: string | null = null;
   private idleCallback: ((settledCleanly: boolean) => void) | null = null;
   private idleTimer: ReturnType<typeof setTimeout> | null = null;
   private idleDisturbed = false;
@@ -408,6 +409,11 @@ export class MapEngine {
     this.overlay.setProps({ layers });
   }
 
+  setOverlayPickingEnabled(enabled: boolean): void {
+    if (!this.isAlive()) return;
+    this.overlay.setProps({ _pickable: enabled });
+  }
+
   suspendOverlayStyleReactions() {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const handler = (this.overlay as any)._handleStyleChange as
@@ -441,6 +447,8 @@ export class MapEngine {
     y: number;
     radius?: number;
   }) {
+    if (!this.isAlive()) return [];
+    this.syncTerrainPickingCamera();
     // pickObjects treats x,y as the top-left corner of the search box, so
     // shift the origin up-left by `radius` to center the box on the cursor.
     return this.overlay.pickObjects({
@@ -583,6 +591,41 @@ export class MapEngine {
   private markIdleDisturbed = () => {
     this.idleDisturbed = true;
   };
+
+  private syncTerrainPickingCamera(): void {
+    const terrain = this.map.getTerrain();
+    if (!terrain && this.overlayPickingCameraKey === null) return;
+    const position = this.map.getFreeCameraOptions().position;
+    const center = this.map.getCenter();
+    const padding = this.map.getPadding();
+    const canvas = this.map.getCanvas();
+    const key = [
+      terrain?.source,
+      terrain?.exaggeration,
+      position?.x,
+      position?.y,
+      position?.z,
+      center.lng,
+      center.lat,
+      this.map.getZoom(),
+      this.map.getPitch(),
+      this.map.getBearing(),
+      padding.top,
+      padding.bottom,
+      padding.left,
+      padding.right,
+      canvas.width,
+      canvas.height,
+      canvas.clientWidth,
+      canvas.clientHeight,
+    ].join(":");
+    if (key === this.overlayPickingCameraKey) return;
+    const overlay = this.overlay as unknown as {
+      _updateViewState?: () => void;
+    };
+    overlay._updateViewState?.();
+    this.overlayPickingCameraKey = terrain ? key : null;
+  }
 
   private onIdleEvent = () => this.finishIdleWait(!this.idleDisturbed);
   private onIdleTimeout = () => this.finishIdleWait(false);

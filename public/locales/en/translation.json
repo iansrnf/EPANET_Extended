@@ -2454,7 +2454,7 @@
     "selectStart": "Click a node or pipe to set the start of the profile",
     "selectEnd": "Click to add a waypoint, or double-click to finish the profile",
     "selectPath": "Select path",
-    "elevation": "Elevation Profile",
+    "elevation": "Elevation",
     "hgl": "HGL",
     "distance": "Distance",
     "xCoordinate": "X (longitude)",

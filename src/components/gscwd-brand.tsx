@@ -6,10 +6,12 @@ export const GscwdBrand = ({
   variant = "header",
   className,
   compact = false,
+  logoSrc = gscwdLogo.src,
 }: {
-  variant?: "header" | "welcome" | "map";
+  variant?: "header" | "welcome" | "splash" | "map";
   className?: string;
   compact?: boolean;
+  logoSrc?: string;
 }) => (
   <span
     className={clsx(
@@ -20,7 +22,7 @@ export const GscwdBrand = ({
     )}
   >
     <img
-      src={gscwdLogo.src}
+      src={logoSrc}
       alt=""
       width={200}
       height={200}

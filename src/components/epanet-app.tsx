@@ -64,6 +64,9 @@ import { setUserContext } from "src/infra/error-tracking";
 import { useAppReady } from "src/hooks/use-app-ready";
 import { useFeatureFlagsReady } from "src/hooks/use-feature-flags";
 import { AppLoader } from "./app-loader";
+import { useTranslate } from "src/hooks/use-translate";
+import { useLocale } from "src/hooks/use-locale";
+import enTranslations from "../../public/locales/en/translation.json";
 import { PrivacyBanner } from "./privacy-banner";
 import { usePrivacySettings } from "src/hooks/use-privacy-settings";
 import { initStorage } from "src/infra/storage";
@@ -99,7 +102,12 @@ export function EpanetApp() {
   const areFeatureFlagsReady = useFeatureFlagsReady();
   const isDbReady = useDbStorageBootstrap(areFeatureFlagsReady);
   const areWorkersReady = useWorkersBootstrap(areFeatureFlagsReady);
-  const { isReady, progress } = useAppReady(isDbReady, areWorkersReady);
+  const { isReady, progress, currentStep } = useAppReady(
+    isDbReady,
+    areWorkersReady,
+  );
+  const translate = useTranslate();
+  const { isI18nReady } = useLocale();
   const [map, setMap] = useState<MapEngine | null>(null);
   useWindowResizeSplits();
   const userTracking = useUserTracking();
@@ -180,7 +188,16 @@ export function EpanetApp() {
   ] as const);
 
   if (!isReady) {
-    return <AppLoader progress={progress} />;
+    return (
+      <AppLoader
+        progress={progress}
+        description={
+          isI18nReady
+            ? translate(`appLoading.${currentStep}`)
+            : enTranslations.appLoading[currentStep]
+        }
+      />
+    );
   }
 
   return (

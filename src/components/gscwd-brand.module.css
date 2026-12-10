@@ -76,6 +76,29 @@
   line-height: 1.4;
 }
 
+.splash {
+  gap: 24px;
+}
+
+.splash .logo {
+  width: 136px;
+  height: 136px;
+}
+
+.splash .wordmark {
+  gap: 8px;
+}
+
+.splash .fullName {
+  font-size: 26px;
+}
+
+.splash .tagline {
+  max-width: 320px;
+  font-size: 16px;
+  line-height: 1.4;
+}
+
 .map {
   gap: 8px;
 }
@@ -149,6 +172,30 @@
 }
 
 @media (width < 640px) {
+  .splash {
+    flex-direction: column;
+    gap: 20px;
+    text-align: center;
+  }
+
+  .splash .logo {
+    width: 120px;
+    height: 120px;
+  }
+
+  .splash .wordmark {
+    align-items: center;
+  }
+
+  .splash .fullName {
+    font-size: 22px;
+  }
+
+  .splash .tagline {
+    max-width: 280px;
+    font-size: 14px;
+  }
+
   .header {
     gap: 9px;
   }

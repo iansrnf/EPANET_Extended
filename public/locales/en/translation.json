@@ -12,6 +12,15 @@
     "footerTitle": "Tubig at Serbisyo, Laging Konektado",
     "removeRecent": "Remove {{1}} from recent projects"
   },
+  "appLoading": {
+    "application": "Loading the application...",
+    "auth": "Checking your session...",
+    "featureFlags": "Loading workspace settings...",
+    "i18n": "Loading language and number formats...",
+    "database": "Preparing project storage...",
+    "workers": "Starting simulation and network analysis tools...",
+    "ready": "Opening your workspace..."
+  },
   "logger": "Logger",
   "loggers": {
     "title": "Loggers",

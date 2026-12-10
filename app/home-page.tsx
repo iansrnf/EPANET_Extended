@@ -16,6 +16,7 @@ import { FallbackError } from "src/components/fallback-error";
 import { FeatureFlagsProvider } from "src/hooks/use-feature-flags";
 import { LocaleProvider } from "src/hooks/use-locale";
 import { AppUIConfigProvider } from "src/components/app-ui-config-provider";
+import { AppLoader } from "src/components/app-loader";
 
 const queryClient = new QueryClient();
 export default function HomePage({}) {
@@ -33,6 +34,7 @@ const EpanetApp = dynamic(
   () => import("src/components/epanet-app").then((m) => m.EpanetApp),
   {
     ssr: false,
+    loading: () => <AppLoader />,
   },
 );
 
@@ -40,6 +42,7 @@ const UserTrackingProvider = dynamic(
   () => import("src/infra/user-tracking").then((m) => m.UserTrackingProvider),
   {
     ssr: false,
+    loading: () => <AppLoader />,
   },
 );
 
@@ -51,7 +54,7 @@ function ScratchpadInner({ store }: { store: Store }) {
           <LocaleProvider>
             <AppUIConfigProvider>
               <PersistenceProvider store={store}>
-                <Suspense fallback={null}>
+                <Suspense fallback={<AppLoader />}>
                   <EpanetApp />
                 </Suspense>
               </PersistenceProvider>

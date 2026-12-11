@@ -6,18 +6,20 @@ import { Button, DDContent, StyledItem } from "./elements";
 import { useTranslate } from "src/hooks/use-translate";
 import { useLocale } from "src/hooks/use-locale";
 import { useUserTracking } from "src/infra/user-tracking";
-import { CheckIcon, WarningIcon } from "src/icons";
+import { CheckIcon, LanguagesIcon, WarningIcon } from "src/icons";
 
 export const LanguageSelector = ({
   align = "end",
   padding = true,
   asChild = false,
   floating = false,
+  iconOnly = false,
 }: {
   align?: "start" | "center" | "end";
   padding?: boolean;
   asChild?: boolean;
   floating?: boolean;
+  iconOnly?: boolean;
 }) => {
   const translate = useTranslate();
   const { locale, setLocale } = useLocale();
@@ -50,15 +52,22 @@ export const LanguageSelector = ({
             variant="quiet"
             size={floating ? "xxs" : undefined}
             aria-label={translate("language")}
+            title={iconOnly ? translate("language") : undefined}
             className={
-              floating
-                ? "h-11 min-w-11 justify-center px-2 text-size-small"
-                : padding
-                  ? ""
-                  : "p-0!"
+              iconOnly
+                ? "h-11 w-11 shrink-0 justify-center p-0"
+                : floating
+                  ? "h-11 min-w-11 justify-center px-2 text-size-small"
+                  : padding
+                    ? ""
+                    : "p-0!"
             }
           >
-            {translate("language")}
+            {iconOnly ? (
+              <LanguagesIcon aria-hidden="true" />
+            ) : (
+              translate("language")
+            )}
           </Button>
         )}
       </DD.Trigger>

@@ -17,6 +17,7 @@ import {
 } from "src/global-config";
 import { Button, Loading } from "../components/elements";
 import { GscwdBrand } from "src/components/gscwd-brand";
+import { MrtankeeBrand } from "src/components/mrtankee-brand";
 import { GscwdWaterfront } from "src/components/gscwd-waterfront";
 import {
   ArrowRightIcon,
@@ -54,7 +55,7 @@ export const WelcomeDialog = () => {
   return (
     <BaseDialog
       size="xl"
-      accessibleTitle={translate("gscwd.welcome")}
+      accessibleTitle={translate("mrtankee.welcome")}
       isOpen={true}
       onClose={closeDialog}
       contentStyle={{ borderRadius: 24, overflow: "hidden" }}
@@ -69,7 +70,7 @@ export const WelcomeDialog = () => {
             <CloseIcon />
           </Dialog.Close>
           <aside className="gscwd-welcome-sidebar">
-            <GscwdBrand variant="welcome" />
+            <MrtankeeBrand />
             <div className="gscwd-workspace-label">
               <span aria-hidden="true" />
               {translate("gscwd.workspace")}
@@ -165,7 +166,7 @@ export const WelcomeDialog = () => {
             aria-labelledby="gscwd-welcome-title"
           >
             <div className="gscwd-welcome-intro">
-              <p className="gscwd-eyebrow">{translate("gscwd.welcome")}</p>
+              <p className="gscwd-eyebrow">{translate("mrtankee.welcome")}</p>
               <h1 id="gscwd-welcome-title">
                 {translate("gscwd.welcomeTitle")}
               </h1>
@@ -184,11 +185,12 @@ export const WelcomeDialog = () => {
             )}
             <RecentNetworks />
             <footer className="gscwd-welcome-footer">
-              <WaterMark />
-              <div>
-                <p>{translate("gscwd.footerTitle")}</p>
-                <span>General Santos City Water District</span>
-              </div>
+              <span className="gscwd-welcome-support">
+                <span className="gscwd-support-label">
+                  {translate("gscwd.supportedBy")}
+                </span>
+                <GscwdBrand variant="map" />
+              </span>
               <span className="gscwd-footer-line" aria-hidden="true" />
             </footer>
           </section>

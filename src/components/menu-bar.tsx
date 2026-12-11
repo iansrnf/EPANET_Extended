@@ -103,38 +103,41 @@ export const MapAccountControls = ({
   compact?: boolean;
 }) => (
   <div
-    className="map-account-controls map-overlay-theme map-overlay-surface pointer-events-auto flex shrink-0 items-center gap-1 rounded-md border px-1 py-1 shadow-lg"
+    className="map-account-controls map-overlay-theme map-overlay-surface pointer-events-auto flex max-w-[calc(100cqw-4.5rem)] shrink-0 items-center gap-1 rounded-lg border px-1 py-1 shadow-lg"
     onKeyDown={(event) => event.stopPropagation()}
     onKeyPress={(event) => event.stopPropagation()}
     onKeyUp={(event) => event.stopPropagation()}
     onPointerDown={(event) => event.stopPropagation()}
     onDoubleClick={(event) => event.stopPropagation()}
   >
-    {compact ? (
+    <span
+      title="General Santos City Water District"
+      className="flex min-w-0 items-center border-r pl-1 pr-2 mr-1"
+    >
+      <GscwdBrand variant="map" />
+    </span>
+    {!compact && (
       <>
-        <CompactMapAccountMenu />
-        <SignedIn>
-          <span className="shrink-0 [&_button]:min-h-11 [&_button]:min-w-11">
-            <UserButton />
-          </span>
-        </SignedIn>
-      </>
-    ) : (
-      <>
-        <HelpDot floating />
-        <LanguageSelector floating />
-        <span aria-hidden="true" className="mx-1 h-5 border-l" />
-        <AccountActions layout="floating" floating />
+        <HelpDot floating iconOnly />
+        <LanguageSelector floating iconOnly />
       </>
     )}
+    <CompactMapAccountMenu showNavigation={compact} />
+    <SignedIn>
+      <span className="shrink-0 [&_button]:min-h-11 [&_button]:min-w-11">
+        <UserButton />
+      </span>
+    </SignedIn>
   </div>
 );
 
 export function HelpDot({
   floating = false,
+  iconOnly = false,
   onNavigate,
 }: {
   floating?: boolean;
+  iconOnly?: boolean;
   onNavigate?: () => void;
 }) {
   const translate = useTranslate();
@@ -151,13 +154,16 @@ export function HelpDot({
           variant="quiet"
           size={floating ? "xxs" : undefined}
           aria-label={translate("help")}
+          title={iconOnly ? translate("help") : undefined}
           className={
-            floating
-              ? "h-11 min-w-11 justify-center px-2 text-size-small"
-              : undefined
+            iconOnly
+              ? "h-11 w-11 shrink-0 justify-center p-0"
+              : floating
+                ? "h-11 min-w-11 justify-center px-2 text-size-small"
+                : undefined
           }
         >
-          {translate("help")}
+          {iconOnly ? <HelpIcon aria-hidden="true" /> : translate("help")}
         </Button>
       </DD.Trigger>
       <MenuPortal>
@@ -445,8 +451,15 @@ export const SideMenu = () => {
   );
 };
 
-const CompactMapAccountMenu = () => {
+const CompactMapAccountMenu = ({
+  showNavigation = true,
+}: {
+  showNavigation?: boolean;
+}) => {
   const translate = useTranslate();
+  const label = translate(
+    showNavigation ? "gscwd.navigation" : "gscwd.account",
+  );
   const titleId = useId();
   const [open, setOpen] = useState(false);
   const [tooltipOpen, setTooltipOpen] = useState(false);
@@ -467,7 +480,7 @@ const CompactMapAccountMenu = () => {
       }}
     >
       <Tooltip
-        content={translate("gscwd.navigation")}
+        content={label}
         side="bottom"
         sideOffset={6}
         zIndex={60}
@@ -478,10 +491,14 @@ const CompactMapAccountMenu = () => {
         <Popover.Trigger asChild>
           <button
             type="button"
-            aria-label={translate("gscwd.navigation")}
+            aria-label={label}
             className="flex h-11 w-11 items-center justify-center rounded-sm text-default hover:bg-base-hover focus-visible:outline-2 focus-visible:outline-accent aria-expanded:bg-accent-tint"
           >
-            <MenuIcon aria-hidden="true" />
+            {showNavigation ? (
+              <MenuIcon aria-hidden="true" />
+            ) : (
+              <UserIcon aria-hidden="true" />
+            )}
           </button>
         </Popover.Trigger>
       </Tooltip>
@@ -509,7 +526,7 @@ const CompactMapAccountMenu = () => {
         >
           <div className="mb-2 flex items-center justify-between gap-2">
             <h2 id={titleId} className="font-semibold text-accent">
-              {translate("gscwd.navigation")}
+              {label}
             </h2>
             <Popover.Close asChild>
               <button
@@ -521,11 +538,15 @@ const CompactMapAccountMenu = () => {
               </button>
             </Popover.Close>
           </div>
-          <div className="grid grid-cols-2 gap-2">
-            <HelpDot floating onNavigate={closeForNavigation} />
-            <LanguageSelector floating align="start" />
-          </div>
-          <hr className="my-3" />
+          {showNavigation && (
+            <>
+              <div className="grid grid-cols-2 gap-2">
+                <HelpDot floating onNavigate={closeForNavigation} />
+                <LanguageSelector floating align="start" />
+              </div>
+              <hr className="my-3" />
+            </>
+          )}
           <AccountActions
             layout="sidebar"
             floating

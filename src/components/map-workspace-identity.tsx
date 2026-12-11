@@ -2,7 +2,7 @@ import { useLayoutEffect, useRef } from "react";
 import { useShowWelcome } from "src/commands/show-welcome";
 import { useTranslate } from "src/hooks/use-translate";
 import { FileInfo } from "./file-info";
-import { GscwdBrand } from "./gscwd-brand";
+import { MrtankeeBrand } from "./mrtankee-brand";
 import { MapAccountControls } from "./menu-bar";
 
 export type MapToolbarSpace = {
@@ -83,7 +83,7 @@ export const MapWorkspaceIdentity = ({
           onClick={() => showWelcome({ source: "menu" })}
           className="flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-sm focus-visible:outline-2 focus-visible:outline-accent hover:bg-base-hover"
         >
-          <GscwdBrand variant="map" compact={compact} />
+          <MrtankeeBrand variant="map" compact={compact} />
         </button>
         <div className="map-identity-file min-w-0 border-l pl-2">
           <FileInfo floating />
